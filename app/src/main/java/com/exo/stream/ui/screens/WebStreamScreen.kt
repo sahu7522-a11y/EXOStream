@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
@@ -37,15 +39,19 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,16 +59,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.exo.stream.ui.components.BigProgressBar
 import com.exo.stream.ui.components.ZoomableVideoContainer
 import com.exo.stream.ui.theme.ExoColors
 import com.exo.stream.webview.HybridWebPlayerController
 import com.exo.stream.webview.WebPlaybackState
+import kotlinx.coroutines.delay
 
 @Composable
 fun WebStreamScreen(
@@ -72,14 +82,27 @@ fun WebStreamScreen(
     isCleanLandscape: Boolean = false,
     onEnterPip: () -> Unit,
     onEnterFullscreen: () -> Unit,
+    onExitLandscape: () -> Unit = {},
+    onExitToHome: () -> Unit = {},
     onOpenBlackScreenAudio: () -> Unit,
     onOpenPremiumTools: () -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
     onCopyLink: (url: String) -> Unit
 ) {
     var showZoomHud by remember { mutableStateOf(false) }
-    // Collapsible / hideable control strip — hidden by default for a sleek, clutter-free player!
     var controlsExpanded by remember { mutableStateOf(false) }
+    var landscapeOverlayVisible by remember { mutableStateOf(true) }
+
+    // Auto-show full landscape HUD briefly when rotating into landscape, then tuck into corner pills
+    LaunchedEffect(isCleanLandscape, landscapeOverlayVisible, webState.isVideoPlaying, showZoomHud) {
+        if (isCleanLandscape && !inPipMode && landscapeOverlayVisible && webState.isVideoPlaying && !showZoomHud) {
+            delay(4_500L)
+            landscapeOverlayVisible = false
+        }
+    }
+    LaunchedEffect(isCleanLandscape) {
+        if (isCleanLandscape) landscapeOverlayVisible = true
+    }
 
     Column(
         modifier = Modifier
@@ -134,58 +157,246 @@ fun WebStreamScreen(
                 )
             }
 
-            // Sleek floating toggle pill in bottom-right corner to show/hide Back/Prev/-10s/+10s/PiP/Premium controls
-            if (!inPipMode) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
+            // ─── ROTATED / LANDSCAPE FULLSCREEN HUD (ALWAYS has Home, Exit, Controls & BigProgressBar!) ───
+            if (isCleanLandscape && !inPipMode) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = landscapeOverlayVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 10.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xCC121218))
-                                .border(
-                                    0.7.dp,
-                                    Color.White.copy(alpha = 0.16f),
-                                    RoundedCornerShape(16.dp)
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.72f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.78f)
+                                    )
                                 )
-                                .clickable { controlsExpanded = !controlsExpanded }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (controlsExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                contentDescription = if (controlsExpanded) "Hide controls" else "Show controls",
-                                tint = ExoColors.Cyan,
-                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = if (controlsExpanded) "Hide" else "Tools",
-                                color = Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    // Collapsible control drawer (slides smoothly in/out on demand!)
-                    AnimatedVisibility(
-                        visible = controlsExpanded,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
                     ) {
+                        // Top bar: ← Home | Rotate | Title | Premium | 8× Zoom | Audio | PiP | Hide
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xE60C0C10))
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(ExoColors.Accent.copy(alpha = 0.9f))
+                                    .clickable(onClick = onExitToHome)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Home, "Home", tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Home", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            IconButton(onClick = onExitLandscape, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.ScreenRotation, "Exit Landscape", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                            Text(
+                                text = webState.videoTitle.ifBlank { webState.pageTitle },
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 6.dp)
+                            )
+                            IconButton(onClick = onOpenPremiumTools, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.Speed, "Premium", tint = ExoColors.Gold, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { showZoomHud = !showZoomHud }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.ZoomIn, "8× Zoom", tint = if (showZoomHud) ExoColors.Cyan else Color.White, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = onOpenBlackScreenAudio, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.Bedtime, "Audio Mode", tint = ExoColors.Cyan, modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(onClick = onEnterPip, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.PictureInPictureAlt, "PiP", tint = ExoColors.Accent, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { landscapeOverlayVisible = false }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.KeyboardArrowDown, "Hide Controls", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+
+                        // Center transport row: Prev | -10s | Play/Pause | +10s | Next
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { controller.skipPrev() }, modifier = Modifier.size(42.dp)) {
+                                Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
+                            }
+                            IconButton(onClick = { controller.seekBySeconds(-10) }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.Default.Replay10, "-10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(ExoColors.Accent.copy(alpha = 0.92f))
+                                    .clickable { controller.togglePlayPause() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    "Play/Pause",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                            IconButton(onClick = { controller.seekBySeconds(10) }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.Default.Forward10, "+10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                            IconButton(onClick = { controller.skipNext() }, modifier = Modifier.size(42.dp)) {
+                                Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(30.dp))
+                            }
+                        }
+
+                        // Bottom working BigProgressBar (live scrubbable time bar!)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BigProgressBar(
+                                positionMs = webState.positionMs,
+                                bufferedPositionMs = webState.positionMs,
+                                durationMs = webState.durationMs,
+                                onSeekTo = { controller.seekToMs(it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(onClick = onExitLandscape, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.ScreenRotation, "Portrait", tint = ExoColors.Cyan, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Always-reachable tiny corner pills when overlay auto-hides (user is NEVER stuck!)
+                if (!landscapeOverlayVisible) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 10.dp, top = 8.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x990A0A0E))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                            .clickable(onClick = onExitToHome)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Home, "Home", tint = Color.White, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Home", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 10.dp, top = 8.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x990A0A0E))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                            .clickable { landscapeOverlayVisible = true }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Tune, "Show controls", tint = ExoColors.Cyan, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Controls", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // ─── PORTRAIT DEDICATED COLLAPSIBLE BAR (ZERO overlap over "Next:" or video cards!) ───
+        if (!inPipMode && !isCleanLandscape) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0A0A0F))
+            ) {
+                // Slim right-aligned toggle strip (26dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (webState.isWatchPage && webState.durationMs > 0L) {
+                        Text(
+                            text = "${com.exo.stream.data.formatTimeMs(webState.positionMs)} / ${com.exo.stream.data.formatTimeMs(webState.durationMs)}",
+                            color = ExoColors.Cyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    } else {
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ExoColors.SurfaceElevated)
+                            .clickable { controlsExpanded = !controlsExpanded }
+                            .padding(horizontal = 9.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (controlsExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                            contentDescription = if (controlsExpanded) "Hide controls" else "Show controls",
+                            tint = ExoColors.Cyan,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (controlsExpanded) "Hide" else "Tools",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Expandable full controls drawer (zero overlap!)
+                AnimatedVisibility(
+                    visible = controlsExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0C0C12))
+                    ) {
+                        if (webState.isWatchPage && webState.durationMs > 0L) {
+                            BigProgressBar(
+                                positionMs = webState.positionMs,
+                                bufferedPositionMs = webState.positionMs,
+                                durationMs = webState.durationMs,
+                                onSeekTo = { controller.seekToMs(it) },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),

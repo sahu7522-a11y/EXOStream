@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
@@ -570,9 +571,15 @@ class MainActivity : ComponentActivity() {
 
         // Auto-rotate to landscape & strip Like/Comment/Subscribe/Channel Logo whenever rotated or fullscreen
         var webFsManualPortrait by remember { mutableStateOf(false) }
+        var webManualExitLandscape by remember { mutableStateOf(false) }
         var webFsControlsVisible by remember { mutableStateOf(true) }
         var webFsShowZoomHud by remember { mutableStateOf(false) }
-        LaunchedEffect(webState.customFullscreenView, isWebCleanLandscape, inPip, webFsManualPortrait) {
+        LaunchedEffect(webState.currentUrl) {
+            if (!webState.isWatchPage) {
+                webManualExitLandscape = false
+            }
+        }
+        LaunchedEffect(webState.customFullscreenView, isWebCleanLandscape, inPip, webFsManualPortrait, webManualExitLandscape) {
             val fsActive = webState.customFullscreenView != null
             val cleanCinema = fsActive || isWebCleanLandscape || (inPip && isWebPipTarget())
             webController.setCleanCinemaMode(cleanCinema)
@@ -584,7 +591,7 @@ class MainActivity : ComponentActivity() {
             } else if (isWebCleanLandscape && !inPip) {
                 WindowCompat.getInsetsController(window, window.decorView)
                     .hide(WindowInsetsCompat.Type.systemBars())
-            } else if (!fsActive && !isLandscapeFullscreen && !inPip && !isPhoneLandscape) {
+            } else if (!fsActive && !isLandscapeFullscreen && !inPip && !isPhoneLandscape && !webManualExitLandscape) {
                 webFsManualPortrait = false
                 webFsShowZoomHud = false
                 setLandscapeMode(false)
@@ -651,6 +658,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(
             enabled = showBlackScreenAudio ||
                 webState.customFullscreenView != null ||
+                isWebCleanLandscape ||
                 isLandscapeFullscreen ||
                 playerDisplayMode == PlayerDisplayMode.EXPANDED ||
                 (activeTab == AppTab.WEB && webState.canGoBack)
@@ -660,6 +668,13 @@ class MainActivity : ComponentActivity() {
                 webState.customFullscreenView != null -> {
                     webController.exitFullscreenCustomView()
                     setLandscapeMode(false)
+                }
+                isWebCleanLandscape -> {
+                    webManualExitLandscape = true
+                    webController.setCleanCinemaMode(false)
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    WindowCompat.getInsetsController(window, window.decorView)
+                        .show(WindowInsetsCompat.Type.systemBars())
                 }
                 isLandscapeFullscreen -> {
                     isLandscapeFullscreen = false
@@ -817,7 +832,27 @@ class MainActivity : ComponentActivity() {
                             inPipMode = inPip,
                             isCleanLandscape = isWebCleanLandscape,
                             onEnterPip = { enterPipModeNow() },
-                            onEnterFullscreen = { webController.triggerPageFullscreen() },
+                            onEnterFullscreen = {
+                                webManualExitLandscape = false
+                                setLandscapeMode(true)
+                                webController.triggerPageFullscreen()
+                            },
+                            onExitLandscape = {
+                                webManualExitLandscape = true
+                                webController.setCleanCinemaMode(false)
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                WindowCompat.getInsetsController(window, window.decorView)
+                                    .show(WindowInsetsCompat.Type.systemBars())
+                            },
+                            onExitToHome = {
+                                webManualExitLandscape = true
+                                webController.exitFullscreenCustomView()
+                                webController.setCleanCinemaMode(false)
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                WindowCompat.getInsetsController(window, window.decorView)
+                                    .show(WindowInsetsCompat.Type.systemBars())
+                                activeTabState.value = AppTab.HOME
+                            },
                             onOpenBlackScreenAudio = { enterBlackScreenAudio() },
                             onOpenPremiumTools = { showPremiumTools = true },
                             onShare = { t, u -> ShareCopyActions.shareVideo(this@MainActivity, t, u) },
@@ -1044,11 +1079,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // ─── 4. HTML5 WEBVIEW FULLSCREEN VIEW (LANDSCAPE + 8× PINCH ZOOM + AUTO-HIDING HUD!) ───
+            // ─── 4. HTML5 WEBVIEW FULLSCREEN VIEW (HOME + EXIT + BIG PROGRESS BAR + 8× ZOOM HUD!) ───
             webState.customFullscreenView?.let { customView ->
                 LaunchedEffect(webFsControlsVisible, webState.isVideoPlaying, webFsShowZoomHud) {
                     if (webFsControlsVisible && webState.isVideoPlaying && !webFsShowZoomHud) {
-                        kotlinx.coroutines.delay(4_000L)
+                        kotlinx.coroutines.delay(4_500L)
                         webFsControlsVisible = false
                     }
                 }
@@ -1084,7 +1119,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Auto-hiding HUD controls on top of YouTube fullscreen
                     androidx.compose.animation.AnimatedVisibility(
                         visible = webFsControlsVisible && !inPip,
                         enter = fadeIn(),
@@ -1097,9 +1131,9 @@ class MainActivity : ComponentActivity() {
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color.Black.copy(alpha = 0.65f),
+                                            Color.Black.copy(alpha = 0.72f),
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.65f)
+                                            Color.Black.copy(alpha = 0.78f)
                                         )
                                     )
                                 )
@@ -1111,36 +1145,66 @@ class MainActivity : ComponentActivity() {
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(onClick = {
-                                    webController.exitFullscreenCustomView()
-                                    setLandscapeMode(false)
-                                }) {
-                                    Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                                        .background(ExoColors.Accent.copy(alpha = 0.9f))
+                                        .clickable {
+                                            webManualExitLandscape = true
+                                            webController.exitFullscreenCustomView()
+                                            webController.setCleanCinemaMode(false)
+                                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                            WindowCompat.getInsetsController(window, window.decorView)
+                                                .show(WindowInsetsCompat.Type.systemBars())
+                                            activeTabState.value = AppTab.HOME
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Home, "Home", tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Home", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        webManualExitLandscape = true
+                                        webController.exitFullscreenCustomView()
+                                        webController.setCleanCinemaMode(false)
+                                        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                        WindowCompat.getInsetsController(window, window.decorView)
+                                            .show(WindowInsetsCompat.Type.systemBars())
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                                 Text(
                                     text = webState.videoTitle.ifBlank { webState.pageTitle },
                                     color = Color.White,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 6.dp)
                                 )
-                                IconButton(onClick = { webFsShowZoomHud = !webFsShowZoomHud }) {
+                                IconButton(onClick = { webFsShowZoomHud = !webFsShowZoomHud }, modifier = Modifier.size(34.dp)) {
                                     Icon(
                                         Icons.Default.ZoomIn,
                                         "8× Zoom",
-                                        tint = if (webFsShowZoomHud) ExoColors.Cyan else Color.White
+                                        tint = if (webFsShowZoomHud) ExoColors.Cyan else Color.White,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                IconButton(onClick = { webFsManualPortrait = !webFsManualPortrait }) {
-                                    Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White)
+                                IconButton(onClick = { webFsManualPortrait = !webFsManualPortrait }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
-                                IconButton(onClick = { enterBlackScreenAudio() }) {
-                                    Icon(Icons.Default.Bedtime, "Audio Mode", tint = ExoColors.Cyan)
+                                IconButton(onClick = { enterBlackScreenAudio() }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.Bedtime, "Audio Mode", tint = ExoColors.Cyan, modifier = Modifier.size(19.dp))
                                 }
-                                IconButton(onClick = { enterPipModeNow() }) {
-                                    Icon(Icons.Default.PictureInPictureAlt, "PiP", tint = ExoColors.Accent)
+                                IconButton(onClick = { enterPipModeNow() }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.PictureInPictureAlt, "PiP", tint = ExoColors.Accent, modifier = Modifier.size(20.dp))
                                 }
                             }
 
@@ -1177,6 +1241,56 @@ class MainActivity : ComponentActivity() {
                                     Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(30.dp))
                                 }
                             }
+
+                            // Working BigProgressBar in HTML5 fullscreen!
+                            com.exo.stream.ui.components.BigProgressBar(
+                                positionMs = webState.positionMs,
+                                bufferedPositionMs = webState.positionMs,
+                                durationMs = webState.durationMs,
+                                onSeekTo = { webController.seekToMs(it) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
+                    // Always-reachable corner Home & Controls pills when overlay hides
+                    if (!webFsControlsVisible && !inPip) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 10.dp, top = 8.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                                .background(Color(0x990A0A0E))
+                                .clickable {
+                                    webManualExitLandscape = true
+                                    webController.exitFullscreenCustomView()
+                                    webController.setCleanCinemaMode(false)
+                                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    WindowCompat.getInsetsController(window, window.decorView)
+                                        .show(WindowInsetsCompat.Type.systemBars())
+                                    activeTabState.value = AppTab.HOME
+                                }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Home, "Home", tint = Color.White, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Home", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 10.dp, top = 8.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                                .background(Color(0x990A0A0E))
+                                .clickable { webFsControlsVisible = true }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Controls", color = ExoColors.Cyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

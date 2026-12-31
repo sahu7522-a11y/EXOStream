@@ -1,5 +1,6 @@
 package com.exo.stream.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,13 +12,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LockOpen
@@ -26,7 +32,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -47,6 +52,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +66,8 @@ import java.util.Locale
 
 /**
  * True AMOLED Black-Screen Audio Mode with a live reactive audio visualizer,
- * clean unmodified volume control, clock, and full playback controls.
+ * clean 200% digital volume boost, clock, and full playback controls.
+ * Uses a responsive non-overlapping Column layout for BOTH portrait AND landscape!
  */
 @Composable
 fun BlackScreenAudioMode(
@@ -79,6 +86,7 @@ fun BlackScreenAudioMode(
 ) {
     var clockText by remember { mutableStateOf(currentClock()) }
     var controlsDimmed by remember { mutableStateOf(false) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -87,18 +95,20 @@ fun BlackScreenAudioMode(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ExoColors.PureBlack)
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .clickable { controlsDimmed = !controlsDimmed }
-            .padding(horizontal = 24.dp, vertical = 32.dp)
+            .padding(horizontal = if (isLandscape) 20.dp else 22.dp, vertical = if (isLandscape) 10.dp else 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Subtle AMOLED top bar
+        // ─── Top Bar (never overlaps anything!) ───
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -106,57 +116,80 @@ fun BlackScreenAudioMode(
                 Icon(
                     imageVector = Icons.Default.GraphicEq,
                     contentDescription = null,
-                    tint = ExoColors.Cyan.copy(alpha = 0.8f),
+                    tint = ExoColors.Cyan.copy(alpha = 0.85f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "CLEAN AUDIO MODE",
-                    color = ExoColors.Cyan.copy(alpha = 0.8f),
+                    color = ExoColors.Cyan.copy(alpha = 0.85f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp
                 )
             }
-            Text(
-                text = clockText,
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = clockText,
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onExit)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LockOpen,
+                        contentDescription = "Return to Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Video", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                IconButton(onClick = onExit, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Close, "Close", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(18.dp))
+                }
+            }
         }
 
-        // Center visualizer & title
+        // ─── Scroll-safe Middle Area: Visualizer + Title + Controls + Boost ───
         Column(
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             val avgLevel = (visualizerLevels.average().toFloat()).coerceIn(0.05f, 1f)
+            val vizHeight = if (isLandscape) 86.dp else 180.dp
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .height(vizHeight),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val baseRadius = size.minDimension * 0.30f
+                    val baseRadius = size.minDimension * 0.28f
 
-                    // Subtle outer reactive ring
                     drawCircle(
                         brush = Brush.sweepGradient(
                             listOf(ExoColors.Accent, ExoColors.Cyan, ExoColors.Accent)
                         ),
-                        radius = baseRadius + avgLevel * 28.dp.toPx(),
+                        radius = baseRadius + avgLevel * (if (isLandscape) 14.dp.toPx() else 26.dp.toPx()),
                         center = center,
                         alpha = if (isPlaying) 0.42f else 0.14f,
                         style = Stroke(width = 2.dp.toPx())
                     )
 
-                    // Mirrored frequency spectrum bars
                     val count = visualizerLevels.size.coerceAtLeast(1)
                     val barSpacing = size.width / (count + 6f)
                     val barWidth = (barSpacing * 0.58f).coerceAtLeast(3.dp.toPx())
@@ -182,44 +215,44 @@ fun BlackScreenAudioMode(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (isLandscape) 6.dp else 14.dp))
             Text(
                 text = title.ifBlank { "Now Playing" },
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = 18.sp,
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = if (isLandscape) 15.sp else 18.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = if (isLandscape) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = ExoColors.TextSecondary.copy(alpha = 0.72f),
-                    fontSize = 13.sp,
+                    color = ExoColors.TextSecondary.copy(alpha = 0.78f),
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             if (!controlsDimmed) {
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(if (isLandscape) 10.dp else 22.dp))
 
                 // Transport controls
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 16.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(28.dp))
+                    IconButton(onClick = onPrev, modifier = Modifier.size(if (isLandscape) 38.dp else 44.dp)) {
+                        Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
                     }
-                    IconButton(onClick = onSeekBack, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Replay10, "-10s", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
+                    IconButton(onClick = onSeekBack, modifier = Modifier.size(if (isLandscape) 38.dp else 44.dp)) {
+                        Icon(Icons.Default.Replay10, "-10s", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp))
                     }
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(if (isLandscape) 48.dp else 62.dp)
                             .clip(CircleShape)
                             .background(ExoColors.Accent)
                             .clickable(onClick = onPlayPause),
@@ -229,110 +262,80 @@ fun BlackScreenAudioMode(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Play/Pause",
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(if (isLandscape) 28.dp else 34.dp)
                         )
                     }
-                    IconButton(onClick = onSeekForward, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Forward10, "+10s", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
+                    IconButton(onClick = onSeekForward, modifier = Modifier.size(if (isLandscape) 38.dp else 44.dp)) {
+                        Icon(Icons.Default.Forward10, "+10s", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp))
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.SkipNext, "Next", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(28.dp))
+                    IconButton(onClick = onNext, modifier = Modifier.size(if (isLandscape) 38.dp else 44.dp)) {
+                        Icon(Icons.Default.SkipNext, "Next", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(if (isLandscape) 8.dp else 18.dp))
 
-                // Clean volume + 200% digital boost slider (zero muffling!)
-                Column(
+                // Clean Volume + 200% Boost Slider (zero overlap, clean height!)
+                val isBoosted = volume > 1.02f
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxWidth(if (isLandscape) 0.72f else 1f)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val isBoosted = volume > 1.02f
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Volume Boost",
-                            tint = if (isBoosted) ExoColors.Accent else ExoColors.TextSecondary,
-                            modifier = Modifier.size(18.dp)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = "Volume Boost",
+                        tint = if (isBoosted) ExoColors.Accent else ExoColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Slider(
+                        value = volume.coerceIn(0f, 2f),
+                        onValueChange = onVolumeChange,
+                        valueRange = 0f..2f,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (isBoosted) ExoColors.Accent else Color.White,
+                            activeTrackColor = if (isBoosted) ExoColors.Accent else ExoColors.Cyan,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.22f)
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Slider(
-                            value = volume.coerceIn(0f, 2f),
-                            onValueChange = onVolumeChange,
-                            valueRange = 0f..2f,
-                            modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = if (isBoosted) ExoColors.Accent else Color.White,
-                                activeTrackColor = if (isBoosted) ExoColors.Accent else ExoColors.Cyan,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-                            )
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (isBoosted) "${(volume * 100).toInt()}% BOOST" else "${(volume * 100).toInt()}%",
-                            color = if (isBoosted) ExoColors.Accent else ExoColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = if (isBoosted) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0.5f, 1.0f, 1.5f, 2.0f).forEach { preset ->
-                            val active = kotlin.math.abs(volume - preset) < 0.08f
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        when {
-                                            active && preset > 1f -> ExoColors.Accent
-                                            active -> ExoColors.Cyan
-                                            else -> Color.White.copy(alpha = 0.1f)
-                                        }
-                                    )
-                                    .clickable { onVolumeChange(preset) }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "${(preset * 100).toInt()}%",
-                                    color = if (active && preset <= 1f) Color.Black else Color.White,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isBoosted) "${(volume * 100).toInt()}% BOOST" else "${(volume * 100).toInt()}%",
+                        color = if (isBoosted) ExoColors.Accent else ExoColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.5f, 1.0f, 1.5f, 2.0f).forEach { preset ->
+                        val active = kotlin.math.abs(volume - preset) < 0.08f
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    when {
+                                        active && preset > 1f -> ExoColors.Accent
+                                        active -> ExoColors.Cyan
+                                        else -> Color.White.copy(alpha = 0.1f)
+                                    }
                                 )
-                            }
+                                .clickable { onVolumeChange(preset) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${(preset * 100).toInt()}%",
+                                color = if (active && preset <= 1f) Color.Black else Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
-        }
-
-        // Bottom exit pill
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.White.copy(alpha = 0.1f))
-                .clickable(onClick = onExit)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.LockOpen,
-                contentDescription = "Exit Black-Screen Mode",
-                tint = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(17.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Return to Video",
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
         }
     }
 }

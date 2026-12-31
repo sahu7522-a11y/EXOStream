@@ -338,6 +338,22 @@ class HybridWebPlayerController(
         )
     }
 
+    fun seekToMs(positionMs: Long) {
+        val sec = (positionMs.coerceAtLeast(0L) / 1000.0)
+        _state.value = _state.value.copy(positionMs = positionMs.coerceAtLeast(0L))
+        webView.evaluateJavascript(
+            """
+            (function() {
+                var v = document.querySelector('video');
+                if (v && isFinite(v.duration) && v.duration > 0) {
+                    v.currentTime = Math.max(0, Math.min(v.duration, $sec));
+                }
+            })();
+            """.trimIndent(),
+            null
+        )
+    }
+
     fun togglePlayPause() {
         webView.evaluateJavascript(
             """
@@ -494,6 +510,7 @@ class HybridWebPlayerController(
             (function() {
                 var s = document.getElementById('__exo_clean_cinema_style');
                 if (s && s.parentNode) s.parentNode.removeChild(s);
+                window.dispatchEvent(new Event('resize'));
             })();
             """.trimIndent()
         }
@@ -678,9 +695,10 @@ class HybridWebPlayerController(
                     try { window.ExoBridge.postScroll(window.scrollY || 0); } catch(e) {}
                 }, { passive: true });
 
-                // ✰ĖӾØ✰ Original Brand Skin: remove ENTIRE external top bar & all YouTube logos,
-                // wordmarks, Search icon, 3-dot menu, "Open App" pill & bottom pivot bar,
-                // and apply deep AMOLED ✰ĖӾØ✰ card styling so it looks 100% like your own brand!
+                // ✰ĖӾØ✰ Original Brand Skin (Portrait + Landscape):
+                // - Removes external top bar, red logo, wordmark, Search, 3-dot, Open App, bottom pivot bar
+                // - Removes Like, Dislike, Subscribe, Channel Logo/Owner row, Share/Remix/Download action bar, Comments
+                // - Removes Sponsored banner slots & white "Next:" backgrounds with crisp AMOLED dark styling
                 window.__exoCleanHeader = function() {
                     try {
                         var sid = '__exo_clean_header_style';
@@ -688,19 +706,25 @@ class HybridWebPlayerController(
                             var st = document.createElement('style');
                             st.id = sid;
                             st.textContent = [
-                                ':root, html, body, ytm-app, #app, #page-manager { color-scheme: dark !important; background: #07070A !important; color: #F5F5F7 !important; }',
-                                'body { padding-top: 0 !important; margin-top: 0 !important; }',
-                                // Hide ENTIRE external YouTube header bar, red logo, wordmark, Search, 3-dot, Open App & upsells
+                                ':root, html, body, ytm-app, #app, #page-manager, ytm-watch, ytm-browse { color-scheme: dark !important; background: #07070A !important; color: #F5F5F7 !important; --yt-spec-base-background: #07070A !important; --yt-spec-raised-background: #101016 !important; --yt-spec-menu-background: #12121A !important; --yt-spec-general-background-a: #07070A !important; --yt-spec-general-background-b: #0C0C12 !important; --yt-spec-general-background-c: #12121A !important; --yt-spec-brand-background-primary: #0A0A0F !important; --yt-spec-brand-background-secondary: #101016 !important; --yt-spec-text-primary: #F5F5F7 !important; --yt-spec-text-secondary: #9E9EB3 !important; --ytm-spec-base-background: #07070A !important; }',
+                                // Hide ENTIRE external header bar, red logo, wordmark, Search, 3-dot, Open App, upsells & bottom pivot bar
                                 'ytm-mobile-topbar-renderer, header.mobile-topbar-header, #header-bar, ytm-home-logo, ytm-topbar-logo-renderer, a#logo, ytm-topbar-menu-button-renderer, ytm-searchbox, ytm-app-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-pivot-bar-renderer, .ytp-youtube-button, .ytp-watermark, .branding-img, .iv-branding { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
-                                // Custom ✰ĖӾØ✰ original dark card look (does NOT look like default YouTube!)
-                                'ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer { background: #111117 !important; border: 1px solid rgba(255,255,255,0.06) !important; border-radius: 16px !important; margin: 10px 12px !important; padding: 8px !important; overflow: hidden !important; box-shadow: 0 6px 18px rgba(0,0,0,0.45) !important; }',
-                                'ytm-thumbnail-cover, .video-thumbnail-container-large, .video-thumbnail-img { border-radius: 12px !important; overflow: hidden !important; }',
-                                'ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, .single-column-watch-next-modern-panels { background: #0A0A0E !important; color: #F5F5F7 !important; }',
-                                'ytm-subscribe-button-renderer button { background: linear-gradient(90deg, #FF2D55, #00E5FF) !important; color: #FFFFFF !important; border-radius: 18px !important; font-weight: 700 !important; border: none !important; }',
-                                'h3, h4, .media-item-headline, .slim-video-information-title { color: #F5F5F7 !important; font-weight: 600 !important; }',
-                                '.subhead, .ytm-badge-and-byline-item-byline, .slim-video-metadata-header { color: #9E9EB3 !important; }',
-                                'ytm-chip-cloud-renderer { background: #07070A !important; border-bottom: 1px solid rgba(255,255,255,0.05) !important; }',
-                                'yt-chip-cloud-chip-renderer, ytm-chip-cloud-chip-renderer { background: #16161F !important; border-radius: 16px !important; border: 1px solid rgba(0,229,255,0.18) !important; }',
+                                // Remove the 48px empty top gap above the sticky portrait watch player so scrolled thumbnails never peek above it
+                                '#player-container-id, .player-container.sticky-player, ytm-watch #player-container-id, ytm-watch .player-container { top: 0 !important; z-index: 60 !important; background: #000 !important; }',
+                                'ytm-watch, #page-manager, ytm-browse { margin-top: 0 !important; }',
+                                // Hide Like, Dislike, Subscribe, Channel Logo, Owner Row, Action Buttons & Comments EVERYWHERE (Portrait & Landscape!)
+                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, .slim-video-metadata-header, ytm-slim-video-action-bar-renderer, .slim-video-action-bar-actions, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, toggle-button-view-model, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comment-section-renderer, #comments, ytm-engagement-panel-title-header-renderer, ytm-channel-thumbnail-with-link-renderer, .channel-thumbnail-icon, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
+                                // Hide static sponsored / promo banner clutter in feed
+                                'ytm-ad-slot-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-in-feed-ad-layout-renderer, .ytp-ad-overlay-container, .ytp-ad-image-overlay, .ytp-ad-text-overlay { display: none !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; }',
+                                // Clean ✰ĖӾØ✰ dark card look (zero layout breakage, zero white boxes!)
+                                'ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer { background: #101016 !important; border-radius: 14px !important; margin-bottom: 10px !important; padding: 6px !important; overflow: hidden !important; }',
+                                'ytm-thumbnail-cover, .video-thumbnail-container-large, .video-thumbnail-img { border-radius: 10px !important; overflow: hidden !important; }',
+                                // Force dark theme on watch metadata, "Next:" playlist bar, and sheets (removes blinding white background!)
+                                'ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, .single-column-watch-next-modern-panels, ytm-playlist-panel-renderer, .playlist-panel-header, .watch-next-playlist-panel, ytm-single-column-watch-next-results-renderer, ytm-watch-next-secondary-results-renderer, #below, #secondary, .playlist-entrypoint, ytm-playlist-entrypoint-renderer, ytm-bottom-sheet-renderer, .modern-dialog-content, .engagement-panel-wrapper, ytm-engagement-panel-section-list-renderer, [class*="playlist-panel"], [class*="playlist-bar"], [class*="bottom-sheet"] { background: #0C0C12 !important; background-color: #0C0C12 !important; color: #F5F5F7 !important; border-color: rgba(255,255,255,0.08) !important; }',
+                                'h1, h2, h3, h4, .media-item-headline, .slim-video-information-title, .playlist-title, .yt-core-attributed-string { color: #F5F5F7 !important; }',
+                                '.subhead, .ytm-badge-and-byline-item-byline, .playlist-subtitle { color: #9E9EB3 !important; }',
+                                'ytm-chip-cloud-renderer { background: #07070A !important; border-bottom: 1px solid rgba(255,255,255,0.06) !important; }',
+                                'yt-chip-cloud-chip-renderer, ytm-chip-cloud-chip-renderer { background: #16161F !important; border-radius: 16px !important; border: 1px solid rgba(0,229,255,0.18) !important; color: #F5F5F7 !important; }',
                                 'ytm-chip-cloud-chip-renderer[selected="true"], .chip-container.chip-selected { background: linear-gradient(90deg, #FF2D55, #FF6B35) !important; color: #FFF !important; border: none !important; }',
                                 'a[href*="vnd.youtube"], a[href*="intent:"] { display: none !important; }'
                             ].join('\n');
@@ -708,6 +732,30 @@ class HybridWebPlayerController(
                         }
                         if (document.title && /youtube/i.test(document.title)) {
                             document.title = document.title.replace(/\s*[-|•]\s*YouTube/gi, '').trim() || '✰ĖӾØ✰';
+                        }
+                        // Extra DOM guard: hide any Like / Dislike / Subscribe buttons YouTube re-renders dynamically
+                        var btns = document.querySelectorAll('ytm-slim-video-metadata-section-renderer button, ytm-slim-video-action-bar-renderer button, ytm-watch button');
+                        for (var i = 0; i < btns.length; i++) {
+                            var b = btns[i];
+                            var t = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).trim().toLowerCase();
+                            if (t === 'subscribe' || t === 'subscribed' || t.indexOf('like this video') !== -1 || t.indexOf('dislike this video') !== -1 || t.indexOf('subscribe to') !== -1) {
+                                b.style.setProperty('display', 'none', 'important');
+                            }
+                        }
+                        // Darken any bright white/light floating bars (like the "Next:" playlist bar on m.youtube.com)
+                        var bars = document.querySelectorAll('ytm-playlist-panel-renderer, .playlist-panel-header, .watch-next-playlist-panel, ytm-playlist-entrypoint-renderer, div[class*="playlist"], ytm-engagement-panel-section-list-renderer, div[style*="background"]');
+                        for (var j = 0; j < bars.length; j++) {
+                            var el = bars[j];
+                            var cs = window.getComputedStyle(el);
+                            var m = cs.backgroundColor && cs.backgroundColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+                            if (m) {
+                                var r = parseInt(m[1], 10), g = parseInt(m[2], 10), bl = parseInt(m[3], 10);
+                                var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                                if (a > 0.5 && r > 205 && g > 205 && bl > 205) {
+                                    el.style.setProperty('background-color', '#12121A', 'important');
+                                    el.style.setProperty('color', '#F5F5F7', 'important');
+                                }
+                            }
                         }
                     } catch(e) {}
                 };
