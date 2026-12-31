@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -194,7 +195,7 @@ class MainActivity : ComponentActivity() {
                         WatchHistoryEntry(
                             id = "web_${url.hashCode()}",
                             title = title,
-                            channel = "YouTube Web",
+                            channel = "✰ĖӾØ✰ Stream",
                             streamUrl = url,
                             webUrl = url,
                             thumbnailUrl = "",
@@ -982,7 +983,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onClearYouTubeCache = {
                                 webController.clearYouTubeCache()
-                                showToast("YouTube cache cleared")
+                                showToast("Stream cache cleared")
                             }
                         )
                     }
@@ -1186,7 +1187,7 @@ class MainActivity : ComponentActivity() {
                 val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
                 BlackScreenAudioMode(
                     title = if (usingExo) playbackState.currentItem?.title.orEmpty() else webState.videoTitle.ifBlank { webState.pageTitle },
-                    subtitle = if (usingExo) playbackState.currentItem?.channel.orEmpty() else "YouTube Audio Stream",
+                    subtitle = if (usingExo) playbackState.currentItem?.channel.orEmpty() else "✰ĖӾØ✰ Audio Stream",
                     isPlaying = if (usingExo) playbackState.isPlaying else webState.isVideoPlaying,
                     visualizerLevels = visualizerLevels,
                     volume = if (usingExo) playbackState.volume else webState.volume,
@@ -1218,10 +1219,46 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // ─── 6. PREMIUM CONTROLS SHEET (Speed, Sleep Timer, Loop, Screen Lock) ───
+            // ─── 5B. REAL SCREEN LOCK SHIELD (works over WebView Stream too — zero accidental touches!) ───
+            if (screenLocked && !inPip && playerDisplayMode != PlayerDisplayMode.EXPANDED && !showBlackScreenAudio) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.08f))
+                        .pointerInput(Unit) { detectTapGestures { } }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 26.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                            .background(Color.Black.copy(alpha = 0.85f))
+                            .clickable { screenLocked = false }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Default.LockOpen,
+                            "Unlock screen",
+                            tint = ExoColors.Gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.padding(start = 6.dp))
+                        Text("Screen Locked • Tap to Unlock", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // ─── 6. PREMIUM CONTROLS SHEET (200% Boost, Speed, Sleep Timer, Loop, Screen Lock) ───
             if (showPremiumTools && !inPip) {
                 val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
                 com.exo.stream.ui.components.PremiumToolsSheet(
+                    currentVolume = if (usingExo) playbackState.volume else webState.volume,
+                    onVolumeChange = { vol ->
+                        if (usingExo) app.playbackController.setVolume(vol)
+                        else webController.setVideoVolume(vol)
+                    },
                     currentSpeed = if (usingExo) playbackState.playbackSpeed else webState.playbackSpeed,
                     loopMode = if (usingExo) playbackState.repeatMode else if (webState.loopEnabled) 1 else 0,
                     sleepRemainingSeconds = sleepRemainingSeconds,
@@ -1241,7 +1278,7 @@ class MainActivity : ComponentActivity() {
                             showToast(label)
                         } else {
                             val looped = webController.toggleLoop()
-                            showToast(if (looped) "Video loop enabled" else "Video loop disabled")
+                            showToast(if (looped) "Loop enabled" else "Loop disabled")
                         }
                     },
                     onSleepTimerSelected = { minutes ->
@@ -1251,8 +1288,8 @@ class MainActivity : ComponentActivity() {
                     onOpenQualitySheet = { showQualitySheet = true },
                     onOpenBlackScreenAudio = { enterBlackScreenAudio() },
                     onLockScreen = {
-                        if (usingExo) screenLocked = true
-                        else showToast("Lock active in video player")
+                        screenLocked = true
+                        showToast("Screen locked — tap Unlock pill anytime")
                     },
                     onEnterPip = { enterPipModeNow() },
                     onShare = {

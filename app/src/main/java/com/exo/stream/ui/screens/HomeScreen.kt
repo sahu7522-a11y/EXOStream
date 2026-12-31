@@ -218,7 +218,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Press Enter in the search bar to search YouTube directly or play any pasted MP4 / HLS URL.",
+                        text = "Press Enter in the search bar to search online streams or play any pasted MP4 / HLS URL.",
                         color = ExoColors.TextSecondary,
                         fontSize = 12.sp
                     )

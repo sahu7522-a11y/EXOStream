@@ -242,37 +242,70 @@ fun BlackScreenAudioMode(
 
                 Spacer(Modifier.height(20.dp))
 
-                // Clean volume slider
-                Row(
+                // Clean volume + 200% digital boost slider (zero muffling!)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Volume",
-                        tint = ExoColors.TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Slider(
-                        value = volume,
-                        onValueChange = onVolumeChange,
-                        valueRange = 0f..1f,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = ExoColors.Cyan,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                    val isBoosted = volume > 1.02f
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Volume Boost",
+                            tint = if (isBoosted) ExoColors.Accent else ExoColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${(volume * 100).toInt()}%",
-                        color = ExoColors.TextSecondary,
-                        fontSize = 11.sp
-                    )
+                        Spacer(Modifier.width(8.dp))
+                        Slider(
+                            value = volume.coerceIn(0f, 2f),
+                            onValueChange = onVolumeChange,
+                            valueRange = 0f..2f,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = if (isBoosted) ExoColors.Accent else Color.White,
+                                activeTrackColor = if (isBoosted) ExoColors.Accent else ExoColors.Cyan,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isBoosted) "${(volume * 100).toInt()}% BOOST" else "${(volume * 100).toInt()}%",
+                            color = if (isBoosted) ExoColors.Accent else ExoColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (isBoosted) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.5f, 1.0f, 1.5f, 2.0f).forEach { preset ->
+                            val active = kotlin.math.abs(volume - preset) < 0.08f
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        when {
+                                            active && preset > 1f -> ExoColors.Accent
+                                            active -> ExoColors.Cyan
+                                            else -> Color.White.copy(alpha = 0.1f)
+                                        }
+                                    )
+                                    .clickable { onVolumeChange(preset) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "${(preset * 100).toInt()}%",
+                                    color = if (active && preset <= 1f) Color.Black else Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

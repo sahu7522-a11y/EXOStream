@@ -20,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,7 +46,7 @@ private data class NavTabSpec(
 )
 
 /**
- * Compact, sleek 52dp YouTube Premium-style dark bottom navigation bar
+ * Compact, sleek 52dp ✰ĖӾØ✰ dark bottom navigation bar
  * with subtle hairline top divider and neon gradient active indicator pill.
  */
 @Composable
@@ -58,7 +58,7 @@ fun ExoBottomNavBar(
     val tabs = remember {
         listOf(
             NavTabSpec(AppTab.HOME, Icons.Default.Home, "Home"),
-            NavTabSpec(AppTab.WEB, Icons.Default.Language, "YouTube"),
+            NavTabSpec(AppTab.WEB, Icons.Default.PlayCircle, "Stream"),
             NavTabSpec(AppTab.HISTORY, Icons.Default.History, "History"),
             NavTabSpec(AppTab.DOWNLOADS, Icons.Default.Download, "Saved"),
             NavTabSpec(AppTab.SETTINGS, Icons.Default.Settings, "Settings")

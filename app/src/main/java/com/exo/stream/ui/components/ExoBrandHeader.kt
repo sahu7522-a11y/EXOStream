@@ -177,7 +177,7 @@ fun ExoBrandHeader(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Search YouTube or paste MP4 / HLS URL…",
+                            text = "Search streams or paste MP4 / HLS URL…",
                             color = ExoColors.TextMuted,
                             fontSize = 13.sp,
                             maxLines = 1

@@ -67,7 +67,7 @@ class MediaDownloadManager(
         if (item.sourceType == StreamSourceType.WEB_STREAM || !isDirectDownloadUrl(item.streamUrl)) {
             return Result.failure(
                 IllegalArgumentException(
-                    "Only direct media links (MP4, WebM, MKV, M4V, MP3) can be downloaded offline. YouTube web streams play online via WebView."
+                    "Only direct media links (MP4, WebM, MKV, M4V, MP3) can be downloaded offline. Online web streams play directly inside ✰ĖӾØ✰."
                 )
             )
         }

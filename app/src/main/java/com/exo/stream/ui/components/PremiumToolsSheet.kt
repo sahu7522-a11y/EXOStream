@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
@@ -31,6 +32,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,7 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.exo.stream.ui.theme.ExoColors
 
 /**
- * YouTube Premium-style Control Hub sheet:
+ * ✰ĖӾØ✰ Premium Control Hub sheet:
+ * - Clean Volume Boost (0% to 200%, zero muffling)
  * - Playback Speed (0.25x to 4.0x)
  * - Sleep Timer (Off, 15m, 30m, 45m, 60m, 90m) with live countdown
  * - Loop / Repeat Mode (Off, Loop 1, Repeat All)
@@ -54,6 +58,8 @@ import com.exo.stream.ui.theme.ExoColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PremiumToolsSheet(
+    currentVolume: Float = 1.0f,
+    onVolumeChange: (Float) -> Unit = {},
     currentSpeed: Float,
     loopMode: Int, // 0 = Off, 1 = Loop One, 2 = Repeat All
     sleepRemainingSeconds: Long,
@@ -89,6 +95,60 @@ fun PremiumToolsSheet(
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.height(14.dp))
+
+            // Clean 200% Volume Boost
+            val isBoosted = currentVolume > 1.02f
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.AutoMirrored.Filled.VolumeUp,
+                    null,
+                    tint = if (isBoosted) ExoColors.Accent else ExoColors.Cyan,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isBoosted) "Volume Boost (${(currentVolume * 100).toInt()}% • Clean)" else "Volume (${(currentVolume * 100).toInt()}%)",
+                    color = if (isBoosted) ExoColors.Accent else ExoColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Slider(
+                value = currentVolume.coerceIn(0f, 2f),
+                onValueChange = onVolumeChange,
+                valueRange = 0f..2f,
+                colors = SliderDefaults.colors(
+                    thumbColor = if (isBoosted) ExoColors.Accent else ExoColors.Cyan,
+                    activeTrackColor = if (isBoosted) ExoColors.Accent else ExoColors.Cyan,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                )
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5f, 1.0f, 1.5f, 2.0f).forEach { preset ->
+                    val active = kotlin.math.abs(currentVolume - preset) < 0.08f
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                when {
+                                    active && preset > 1f -> ExoColors.Accent
+                                    active -> ExoColors.Cyan
+                                    else -> ExoColors.SurfaceElevated
+                                }
+                            )
+                            .clickable { onVolumeChange(preset) }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${(preset * 100).toInt()}%",
+                            color = if (active && preset <= 1f) Color.Black else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
 
             // Playback Speed

@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets
  */
 object MediaCatalog {
 
-    val categories: List<String> = listOf("All", "Streams", "YouTube", "Movies", "HLS Live", "4K & Demo")
+    val categories: List<String> = listOf("All", "Streams", "Explore", "Movies", "HLS Live", "4K & Demo")
 
     val featuredItems: List<MediaItemModel> = listOf(
         MediaItemModel(
@@ -106,40 +106,40 @@ object MediaCatalog {
         ),
         MediaItemModel(
             id = "yt_home_portal",
-            title = "YouTube Home — Sign In & Stream",
-            channel = "YouTube Web Hybrid",
-            description = "Browse your full YouTube feed, subscriptions, playlists, and Google account inside ✰ĖӾØ✰ with PiP, 8x zoom, and background audio.",
+            title = "EXO Live Feed — Sign In & Stream",
+            channel = "✰ĖӾØ✰ Live",
+            description = "Browse your full personalized video feed, subscriptions, playlists, and synced account inside ✰ĖӾØ✰ with PiP, 8× zoom, 200% volume boost, and background audio.",
             streamUrl = "https://m.youtube.com/",
             webUrl = "https://m.youtube.com/",
             thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerFun.jpg",
             durationMs = 0L,
-            category = "YouTube",
+            category = "Explore",
             sourceType = StreamSourceType.WEB_STREAM,
             isDownloadable = false
         ),
         MediaItemModel(
             id = "yt_music_portal",
-            title = "YouTube Music — Background Audio Mode",
-            channel = "YouTube Music Hybrid",
-            description = "Stream music continuously with screen-off audio, visualizer overlay, and MediaSession controls.",
+            title = "EXO Music — Background Audio Mode",
+            channel = "✰ĖӾØ✰ Music",
+            description = "Stream music continuously with screen-off audio, visualizer overlay, 200% clean volume boost, and MediaSession controls.",
             streamUrl = "https://music.youtube.com/",
             webUrl = "https://music.youtube.com/",
             thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerJoyrides.jpg",
             durationMs = 0L,
-            category = "YouTube",
+            category = "Explore",
             sourceType = StreamSourceType.WEB_STREAM,
             isDownloadable = false
         ),
         MediaItemModel(
             id = "yt_trending_portal",
-            title = "YouTube Trending & Shorts",
-            channel = "YouTube Explore",
-            description = "Watch trending videos, creators, and live streams inside the hybrid player.",
+            title = "EXO Trending & Short Clips",
+            channel = "✰ĖӾØ✰ Explore",
+            description = "Watch trending videos, creators, and live streams inside the ✰ĖӾØ✰ player.",
             streamUrl = "https://m.youtube.com/feed/trending",
             webUrl = "https://m.youtube.com/feed/trending",
             thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerMeltdowns.jpg",
             durationMs = 0L,
-            category = "YouTube",
+            category = "Explore",
             sourceType = StreamSourceType.WEB_STREAM,
             isDownloadable = false
         )

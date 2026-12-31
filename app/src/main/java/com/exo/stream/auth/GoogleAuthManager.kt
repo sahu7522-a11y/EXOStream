@@ -33,7 +33,7 @@ class GoogleAuthManager(
         val clientId = preferences.webClientId.value.trim()
         if (clientId.isBlank()) {
             return AuthResult.UseWebViewFallback(
-                "Opening Google Sign-In for YouTube directly (no Web Client ID configured)."
+                "Opening Google Sign-In directly (no Web Client ID configured)."
             )
         }
         return try {
@@ -68,16 +68,16 @@ class GoogleAuthManager(
                 AuthResult.Error("Unexpected credential type received.")
             }
         } catch (e: GetCredentialException) {
-            AuthResult.UseWebViewFallback(e.message ?: "Switching to WebView Google Sign-In.")
+            AuthResult.UseWebViewFallback(e.message ?: "Switching to Google Sign-In.")
         } catch (e: Exception) {
             AuthResult.Error(e.message ?: "Google Sign-In failed.")
         }
     }
 
-    fun markWebViewGoogleSession(emailHint: String = "YouTube Account (Signed In)") {
+    fun markWebViewGoogleSession(emailHint: String = "Account Signed In") {
         val profile = GoogleAccountProfile(
             email = emailHint,
-            displayName = "Google / YouTube",
+            displayName = "Google Account",
             photoUrl = null,
             signedInViaWebView = true
         )

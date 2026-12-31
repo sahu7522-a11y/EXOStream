@@ -104,7 +104,7 @@ fun SettingsScreen(
         )
 
         // Google Account Card
-        SettingsCard(title = "Google Sign-In & YouTube Sync") {
+        SettingsCard(title = "Account Sign-In & Cloud Sync") {
             if (account != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -127,7 +127,7 @@ fun SettingsScreen(
                 }
             } else {
                 Text(
-                    text = "Sign in to sync your YouTube subscriptions, playlists, and Google account inside ✰ĖӾØ✰.",
+                    text = "Sign in to sync your subscriptions, playlists, and saved history inside ✰ĖӾØ✰.",
                     color = ExoColors.TextSecondary,
                     fontSize = 12.sp
                 )
@@ -140,7 +140,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.AccountCircle, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("YouTube Sign-In", fontSize = 12.sp)
+                        Text("Stream Sign-In", fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = onGoogleSignInClick,
@@ -179,7 +179,7 @@ fun SettingsScreen(
             )
             SettingsToggleRow(
                 title = "Continuous Background Audio",
-                subtitle = "Keep playing when minimized or screen turns off",
+                subtitle = "Keep playing smoothly when minimized or screen turns off",
                 checked = backgroundAudioEnabled,
                 onCheckedChange = onBackgroundAudioToggle
             )
@@ -190,8 +190,8 @@ fun SettingsScreen(
                 onCheckedChange = onDataSaverToggle
             )
             SettingsToggleRow(
-                title = "Web Ad & Tracker Shield",
-                subtitle = "Block common ad/analytics domains in WebView",
+                title = "Ad & Tracker Shield",
+                subtitle = "Block common ad/analytics domains automatically",
                 checked = adBlockEnabled,
                 onCheckedChange = onAdBlockToggle
             )
@@ -208,10 +208,10 @@ fun SettingsScreen(
             }
         }
 
-        // YouTube 3-Dot Menu Card (moved out of YouTube header for a cleaner player!)
-        SettingsCard(title = "YouTube Menu (3-Dot Options)") {
+        // ✰ĖӾØ✰ Stream Menu Card (moved out of player header for a clean original look!)
+        SettingsCard(title = "EXO Stream Menu") {
             Text(
-                text = "YouTube ke top bar se Search, Open App aur 3-Dot menu hata diye gaye hain. Saare YouTube options ab yahan se access karo:",
+                text = "Quick account, player settings, subscriptions, and cache controls for ✰ĖӾØ✰.",
                 color = ExoColors.TextSecondary,
                 fontSize = 11.sp
             )
@@ -221,7 +221,7 @@ fun SettingsScreen(
                     onClick = onOpenYouTubeMenu,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("YouTube Menu", color = ExoColors.Cyan, fontSize = 12.sp)
+                    Text("Stream Menu", color = ExoColors.Cyan, fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = onOpenPlayerSettings,
@@ -250,7 +250,7 @@ fun SettingsScreen(
                 onClick = onClearYouTubeCache,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Clear YouTube Cache & Reload", color = ExoColors.Accent, fontSize = 12.sp)
+                Text("Clear Stream Cache & Reload", color = ExoColors.Accent, fontSize = 12.sp)
             }
         }
 

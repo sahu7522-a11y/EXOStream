@@ -2,6 +2,7 @@ package com.exo.stream.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
@@ -69,6 +70,8 @@ class PlaybackController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var enhancedSessionId: Int = -1
     private var tickerJob: Job? = null
     private var lastHistorySaveMs: Long = 0L
     private var pendingPlayRequest: Pair<List<MediaItemModel>, Int>? = null
@@ -81,10 +84,14 @@ class PlaybackController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val sessionId = exoPlayer?.audioSessionId ?: -1
             _state.value = _state.value.copy(
                 isPlaying = isPlaying,
-                audioSessionId = exoPlayer?.audioSessionId ?: -1
+                audioSessionId = sessionId
             )
+            if (isPlaying && _state.value.volume > 1.0f) {
+                applyLoudnessBoost(sessionId, _state.value.volume)
+            }
             if (!isPlaying) {
                 saveHistoryNow()
             }
@@ -270,9 +277,29 @@ class PlaybackController(
     }
 
     fun setVolume(volume: Float) {
-        val clean = volume.coerceIn(0f, 1f)
-        exoPlayer?.volume = clean
+        val clean = volume.coerceIn(0f, 2.0f)
+        val player = exoPlayer
+        player?.volume = clean.coerceIn(0f, 1.0f)
+        applyLoudnessBoost(player?.audioSessionId ?: -1, clean)
         _state.value = _state.value.copy(volume = clean)
+    }
+
+    private fun applyLoudnessBoost(sessionId: Int, volume: Float) {
+        val boostFactor = (volume - 1.0f).coerceIn(0f, 1.0f)
+        if (boostFactor <= 0.01f || sessionId <= 0) {
+            runCatching { loudnessEnhancer?.enabled = false }
+            return
+        }
+        runCatching {
+            if (loudnessEnhancer == null || enhancedSessionId != sessionId) {
+                loudnessEnhancer?.release()
+                loudnessEnhancer = LoudnessEnhancer(sessionId)
+                enhancedSessionId = sessionId
+            }
+            // Transparent clean digital boost: 0 to +1200 mB (+12 dB max), zero muffling
+            loudnessEnhancer?.setTargetGain((boostFactor * 1200f).toInt())
+            loudnessEnhancer?.enabled = true
+        }
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -358,6 +385,9 @@ class PlaybackController(
     fun release() {
         saveHistoryNow()
         tickerJob?.cancel()
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        enhancedSessionId = -1
         exoPlayer?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null

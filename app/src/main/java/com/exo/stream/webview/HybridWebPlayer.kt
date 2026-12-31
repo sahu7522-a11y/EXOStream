@@ -21,7 +21,7 @@ import java.io.ByteArrayInputStream
 
 data class WebPlaybackState(
     val currentUrl: String = "https://m.youtube.com/",
-    val pageTitle: String = "YouTube",
+    val pageTitle: String = "✰ĖӾØ✰ Stream",
     val videoTitle: String = "",
     val isLoading: Boolean = false,
     val progress: Int = 0,
@@ -246,7 +246,7 @@ class HybridWebPlayerController(
                     val u = url ?: _state.value.currentUrl
                     _state.value = _state.value.copy(
                         currentUrl = u,
-                        pageTitle = view?.title.orEmpty().replace(" - YouTube", "").ifBlank { "YouTube" },
+                        pageTitle = view?.title.orEmpty().replace(Regex("\\s*[-|•]\\s*YouTube", RegexOption.IGNORE_CASE), "").ifBlank { "✰ĖӾØ✰" },
                         isLoading = false,
                         canGoBack = view?.canGoBack() ?: false,
                         canGoForward = view?.canGoForward() ?: false,
@@ -378,10 +378,41 @@ class HybridWebPlayerController(
     }
 
     fun setVideoVolume(volume: Float) {
-        val clean = volume.coerceIn(0f, 1f)
+        val clean = volume.coerceIn(0f, 2.0f)
+        val elVol = clean.coerceIn(0f, 1.0f)
+        val gainBoost = if (clean > 1.0f) clean else 1.0f
         _state.value = _state.value.copy(volume = clean)
         webView.evaluateJavascript(
-            "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=$clean;}})();",
+            """
+            (function() {
+                try {
+                    var v = document.querySelector('video');
+                    if (!v) return;
+                    v.muted = false;
+                    v.volume = $elVol;
+                    if ($gainBoost > 1.01) {
+                        if (!window.__exoAudioCtx) {
+                            var AC = window.AudioContext || window.webkitAudioContext;
+                            if (AC) {
+                                window.__exoAudioCtx = new AC();
+                                window.__exoGain = window.__exoAudioCtx.createGain();
+                                window.__exoSrc = window.__exoAudioCtx.createMediaElementSource(v);
+                                window.__exoSrc.connect(window.__exoGain);
+                                window.__exoGain.connect(window.__exoAudioCtx.destination);
+                            }
+                        }
+                        if (window.__exoAudioCtx && window.__exoAudioCtx.state === 'suspended') {
+                            window.__exoAudioCtx.resume().catch(function(){});
+                        }
+                        if (window.__exoGain) {
+                            window.__exoGain.gain.value = $gainBoost;
+                        }
+                    } else if (window.__exoGain) {
+                        window.__exoGain.gain.value = 1.0;
+                    }
+                } catch(e) {}
+            })();
+            """.trimIndent(),
             null
         )
     }
@@ -647,8 +678,9 @@ class HybridWebPlayerController(
                     try { window.ExoBridge.postScroll(window.scrollY || 0); } catch(e) {}
                 }, { passive: true });
 
-                // Permanent clean YouTube top bar: remove duplicate Search icon, 3-dot menu & "Open App" pill
-                // (all 3-dot menu actions live cleanly inside ✰ĖӾØ✰ Settings!)
+                // ✰ĖӾØ✰ Original Brand Skin: remove ENTIRE external top bar & all YouTube logos,
+                // wordmarks, Search icon, 3-dot menu, "Open App" pill & bottom pivot bar,
+                // and apply deep AMOLED ✰ĖӾØ✰ card styling so it looks 100% like your own brand!
                 window.__exoCleanHeader = function() {
                     try {
                         var sid = '__exo_clean_header_style';
@@ -656,33 +688,26 @@ class HybridWebPlayerController(
                             var st = document.createElement('style');
                             st.id = sid;
                             st.textContent = [
-                                ':root, html, body { color-scheme: dark !important; background-color: #0a0a0c !important; }',
-                                'ytm-mobile-topbar-renderer { background: #0a0a0c !important; border-bottom: 1px solid rgba(255,255,255,0.06) !important; }',
-                                'ytm-mobile-topbar-renderer button[aria-label*="Search" i], ytm-mobile-topbar-renderer a[aria-label*="Search" i], ytm-mobile-topbar-renderer ytm-searchbox, ytm-mobile-topbar-renderer .icon-button[aria-label*="Search" i] { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; padding: 0 !important; margin: 0 !important; }',
-                                'ytm-mobile-topbar-renderer ytm-topbar-menu-button-renderer, ytm-mobile-topbar-renderer button[aria-label*="More" i], ytm-mobile-topbar-renderer button[aria-label*="Menu" i], ytm-mobile-topbar-renderer button[aria-label*="Settings" i], ytm-mobile-topbar-renderer button[aria-label*="Action" i] { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; padding: 0 !important; margin: 0 !important; }',
-                                'ytm-mobile-topbar-renderer a[href*="vnd.youtube"], ytm-mobile-topbar-renderer a[href*="intent:"], ytm-mobile-topbar-renderer .topbar-menu-button-avatar-button, ytm-mobile-topbar-renderer ytm-button-renderer, ytm-app-upsell-dialog-renderer, ytm-mealbar-promo-renderer { display: none !important; visibility: hidden !important; }'
+                                ':root, html, body, ytm-app, #app, #page-manager { color-scheme: dark !important; background: #07070A !important; color: #F5F5F7 !important; }',
+                                'body { padding-top: 0 !important; margin-top: 0 !important; }',
+                                // Hide ENTIRE external YouTube header bar, red logo, wordmark, Search, 3-dot, Open App & upsells
+                                'ytm-mobile-topbar-renderer, header.mobile-topbar-header, #header-bar, ytm-home-logo, ytm-topbar-logo-renderer, a#logo, ytm-topbar-menu-button-renderer, ytm-searchbox, ytm-app-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-pivot-bar-renderer, .ytp-youtube-button, .ytp-watermark, .branding-img, .iv-branding { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
+                                // Custom ✰ĖӾØ✰ original dark card look (does NOT look like default YouTube!)
+                                'ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer { background: #111117 !important; border: 1px solid rgba(255,255,255,0.06) !important; border-radius: 16px !important; margin: 10px 12px !important; padding: 8px !important; overflow: hidden !important; box-shadow: 0 6px 18px rgba(0,0,0,0.45) !important; }',
+                                'ytm-thumbnail-cover, .video-thumbnail-container-large, .video-thumbnail-img { border-radius: 12px !important; overflow: hidden !important; }',
+                                'ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, .single-column-watch-next-modern-panels { background: #0A0A0E !important; color: #F5F5F7 !important; }',
+                                'ytm-subscribe-button-renderer button { background: linear-gradient(90deg, #FF2D55, #00E5FF) !important; color: #FFFFFF !important; border-radius: 18px !important; font-weight: 700 !important; border: none !important; }',
+                                'h3, h4, .media-item-headline, .slim-video-information-title { color: #F5F5F7 !important; font-weight: 600 !important; }',
+                                '.subhead, .ytm-badge-and-byline-item-byline, .slim-video-metadata-header { color: #9E9EB3 !important; }',
+                                'ytm-chip-cloud-renderer { background: #07070A !important; border-bottom: 1px solid rgba(255,255,255,0.05) !important; }',
+                                'yt-chip-cloud-chip-renderer, ytm-chip-cloud-chip-renderer { background: #16161F !important; border-radius: 16px !important; border: 1px solid rgba(0,229,255,0.18) !important; }',
+                                'ytm-chip-cloud-chip-renderer[selected="true"], .chip-container.chip-selected { background: linear-gradient(90deg, #FF2D55, #FF6B35) !important; color: #FFF !important; border: none !important; }',
+                                'a[href*="vnd.youtube"], a[href*="intent:"] { display: none !important; }'
                             ].join('\n');
                             (document.head || document.documentElement).appendChild(st);
                         }
-
-                        var bar = document.querySelector('ytm-mobile-topbar-renderer, header');
-                        if (bar) {
-                            var controls = bar.querySelectorAll('button, a, ytm-button-renderer, ytm-topbar-menu-button-renderer');
-                            for (var i = 0; i < controls.length; i++) {
-                                var el = controls[i];
-                                // Always keep the ▶ YouTube brand logo visible
-                                if (el.id === 'home-icon' || el.matches('a#logo, ytm-home-logo a, [aria-label="YouTube Home" i]') || el.querySelector('ytm-home-logo, c3-icon[icon="yt-icons:youtube-logo"]')) {
-                                    continue;
-                                }
-                                var label = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).trim().toLowerCase();
-                                var href = (el.getAttribute('href') || '').toLowerCase();
-                                var isOpenApp = label.indexOf('open app') !== -1 || label.indexOf('get app') !== -1 || href.indexOf('vnd.youtube') !== -1 || href.indexOf('intent:') !== -1;
-                                var isSearch = label === 'search' || label.indexOf('search youtube') !== -1 || el.matches('ytm-searchbox, .search-icon');
-                                var isMoreMenu = label.indexOf('more') !== -1 || label.indexOf('menu') !== -1 || label.indexOf('option') !== -1 || label.indexOf('account') !== -1 || label.indexOf('settings') !== -1 || el.tagName.toLowerCase() === 'ytm-topbar-menu-button-renderer';
-                                if (isOpenApp || isSearch || isMoreMenu) {
-                                    el.style.setProperty('display', 'none', 'important');
-                                }
-                            }
+                        if (document.title && /youtube/i.test(document.title)) {
+                            document.title = document.title.replace(/\s*[-|•]\s*YouTube/gi, '').trim() || '✰ĖӾØ✰';
                         }
                     } catch(e) {}
                 };

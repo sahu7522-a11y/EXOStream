@@ -2,7 +2,7 @@ package com.exo.stream.ui.state
 
 enum class AppTab(val label: String) {
     HOME("Home"),
-    WEB("YouTube"),
+    WEB("Stream"),
     HISTORY("History"),
     DOWNLOADS("Downloads"),
     SETTINGS("Settings")
