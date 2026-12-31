@@ -136,16 +136,24 @@ class HybridWebPlayerController(
         "doubleclick.net",
         "googleads.g.doubleclick.net",
         "static.doubleclick.net",
+        "pubads.g.doubleclick.net",
+        "securepubads.g.doubleclick.net",
         "googlesyndication.com",
         "tpc.googlesyndication.com",
         "googleadservices.com",
         "adservice.google.com",
+        "adservice.google.co.in",
         "pagead2.googlesyndication.com",
+        "imasdk.googleapis.com",
+        "fundingchoicesmessages.google.com",
         "ads.youtube.com",
         "ad.youtube.com",
         "analytics.google.com",
         "google-analytics.com",
-        "2mdn.net"
+        "2mdn.net",
+        "innovid.com",
+        "moatads.com",
+        "adsafeprotected.com"
     )
 
     private val adPathFragments = listOf(
@@ -153,7 +161,8 @@ class HybridWebPlayerController(
         "/api/stats/ads",
         "/ptracking",
         "/get_midroll_info",
-        "/youtubei/v1/log_event"
+        "/youtubei/v1/log_event",
+        "/pcs/activeview"
     )
 
     val webView: ExoBackgroundWebView = createConfiguredWebView()
@@ -267,6 +276,7 @@ class HybridWebPlayerController(
                         isSignedIn = signedIn,
                         isWatchPage = checkIsWatchPage(u)
                     )
+                    view?.evaluateJavascript("window.__exoAdBlockEnabled = ${adBlockEnabled};", null)
                     view?.evaluateJavascript(TELEMETRY_JS, null)
                     applyCleanCssIfNeeded()
                 }
@@ -506,7 +516,7 @@ class HybridWebPlayerController(
                     var s = document.createElement('style');
                     s.id = id;
                     s.textContent = [
-                        'html, body, ytm-app, #app, #page-manager, ytm-watch, .page-container { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; transform: none !important; contain: none !important; filter: none !important; perspective: none !important; }',
+                        'html, body, ytm-app, #app, #page-manager, ytm-watch, .page-container, ytm-player { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; transform: none !important; contain: none !important; filter: none !important; perspective: none !important; will-change: auto !important; }',
                         'ytm-mobile-topbar-renderer, header, #header-bar, ytm-pivot-bar-renderer, .mobile-topbar-header, ytm-topbar-logo-renderer, ytm-searchbox, .ytm-pivot-bar-renderer { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
                         'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, .slim-video-information-content, .slim-video-metadata-header, ytm-slim-video-metadata-section-renderer, ytm-slim-video-metadata-header-renderer { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
                         'ytm-slim-video-action-bar-renderer, .slim-video-action-bar-actions, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, toggle-button-view-model, ytm-toggle-button-renderer, ytm-slim-video-action-bar-renderer * { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
@@ -725,16 +735,16 @@ class HybridWebPlayerController(
                             var st = document.createElement('style');
                             st.id = sid;
                             st.textContent = [
-                                ':root, html, body, ytm-app, #app, #page-manager, ytm-watch, ytm-browse { color-scheme: dark !important; background: #07070A !important; color: #F5F5F7 !important; --yt-spec-base-background: #07070A !important; --yt-spec-raised-background: #101016 !important; --yt-spec-menu-background: #12121A !important; --yt-spec-general-background-a: #07070A !important; --yt-spec-general-background-b: #0C0C12 !important; --yt-spec-general-background-c: #12121A !important; --yt-spec-brand-background-primary: #0A0A0F !important; --yt-spec-brand-background-secondary: #101016 !important; --yt-spec-text-primary: #F5F5F7 !important; --yt-spec-text-secondary: #9E9EB3 !important; --ytm-spec-base-background: #07070A !important; }',
+                                ':root, html, body, ytm-app, #app, #page-manager, ytm-watch, ytm-browse { color-scheme: dark !important; background: #07070A !important; color: #F5F5F7 !important; --ytm-mobile-topbar-height: 0px !important; --yt-mobile-topbar-height: 0px !important; --ytm-header-height: 0px !important; --yt-spec-base-background: #07070A !important; --yt-spec-raised-background: #101016 !important; --yt-spec-menu-background: #12121A !important; --yt-spec-general-background-a: #07070A !important; --yt-spec-general-background-b: #0C0C12 !important; --yt-spec-general-background-c: #12121A !important; --yt-spec-brand-background-primary: #0A0A0F !important; --yt-spec-brand-background-secondary: #101016 !important; --yt-spec-text-primary: #F5F5F7 !important; --yt-spec-text-secondary: #9E9EB3 !important; --ytm-spec-base-background: #07070A !important; }',
                                 // Hide ENTIRE external header bar, red logo, wordmark, Search, 3-dot, Open App, upsells & bottom pivot bar
                                 'ytm-mobile-topbar-renderer, header.mobile-topbar-header, #header-bar, ytm-home-logo, ytm-topbar-logo-renderer, a#logo, ytm-topbar-menu-button-renderer, ytm-searchbox, ytm-app-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-pivot-bar-renderer, .ytp-youtube-button, .ytp-watermark, .branding-img, .iv-branding { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
-                                // Remove the 48px empty top gap above the sticky portrait watch player so scrolled thumbnails never peek above it
+                                // Remove the 48px empty top gap above the sticky portrait watch player
                                 '#player-container-id, .player-container.sticky-player, ytm-watch #player-container-id, ytm-watch .player-container { top: 0 !important; z-index: 60 !important; background: #000 !important; }',
                                 'ytm-watch, #page-manager, ytm-browse { margin-top: 0 !important; }',
-                                // Hide ONLY Like, Dislike, Subscribe, Channel Logo/Owner Row & Comments (KEEP video title, views, description, Save/Queue/Chapters & player functions!)
-                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comment-section-renderer, #comments, ytm-channel-thumbnail-with-link-renderer, .channel-thumbnail-icon, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
-                                // Hide static sponsored / promo banner clutter in feed & search
-                                'ytm-ad-slot-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-in-feed-ad-layout-renderer, ytm-search-pyv-renderer, ytm-promoted-sparkles-text-search-renderer, ytm-display-ad-renderer, .ytp-ad-overlay-container, .ytp-ad-image-overlay, .ytp-ad-text-overlay, .ytm-paid-content-overlay-renderer { display: none !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; }',
+                                // Hide ONLY Like, Dislike, Subscribe, Channel Logo/Owner Row & ALL Comments (including modern 2026 carousel teasers!)
+                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comments-entry-point-simple-box-renderer, ytm-comment-section-renderer, ytm-comment-thread-renderer, ytm-video-metadata-carousel-view-model, ytm-item-section-renderer[section-identifier*="comment"], ytm-engagement-panel-section-list-renderer[target-id*="comment"], [section-identifier="comment-item-section"], #comments, ytm-channel-thumbnail-with-link-renderer, .channel-thumbnail-icon, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
+                                // Hide sponsored / promo / ad banner clutter in feed, search & player overlays
+                                'ytm-ad-slot-renderer, ad-slot-renderer, ytm-ad-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-compact-promoted-video-renderer, ytm-companion-ad-renderer, ytm-in-feed-ad-layout-renderer, ytm-search-pyv-renderer, ytm-promoted-sparkles-text-search-renderer, ytm-display-ad-renderer, ytm-banner-promo-renderer, ytm-statement-banner-renderer, ytm-brand-video-shelf-renderer, .ytp-ad-overlay-container, .ytp-ad-image-overlay, .ytp-ad-text-overlay, .ytm-paid-content-overlay-renderer { display: none !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
                                 // Clean ✰ĖӾØ✰ dark card look (zero layout breakage, zero white boxes!)
                                 'ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer { background: #101016 !important; border-radius: 14px !important; margin-bottom: 10px !important; padding: 6px !important; overflow: hidden !important; }',
                                 'ytm-thumbnail-cover, .video-thumbnail-container-large, .video-thumbnail-img { border-radius: 10px !important; overflow: hidden !important; }',
@@ -752,13 +762,34 @@ class HybridWebPlayerController(
                         if (document.title && /youtube/i.test(document.title)) {
                             document.title = document.title.replace(/\s*[-|•]\s*YouTube/gi, '').trim() || '✰ĖӾØ✰';
                         }
-                        // Extra DOM guard: hide any Like / Dislike / Subscribe buttons YouTube re-renders dynamically
+                        // Hide any Like / Dislike / Subscribe buttons YouTube re-renders dynamically
                         var btns = document.querySelectorAll('ytm-slim-video-metadata-section-renderer button, ytm-slim-video-action-bar-renderer button, ytm-watch button');
                         for (var i = 0; i < btns.length; i++) {
                             var b = btns[i];
                             var t = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).trim().toLowerCase();
                             if (t === 'subscribe' || t === 'subscribed' || t.indexOf('like this video') !== -1 || t.indexOf('dislike this video') !== -1 || t.indexOf('subscribe to') !== -1) {
                                 b.style.setProperty('display', 'none', 'important');
+                            }
+                        }
+                        // Hide modern 2026 "Comments <count>" cards & standalone "55K likes" metadata spans
+                        var commentCards = document.querySelectorAll('ytm-watch ytm-item-section-renderer, ytm-watch ytm-video-metadata-carousel-view-model, ytm-watch ytm-comments-entry-point-teaser-renderer, ytm-watch [class*="carousel"], ytm-watch [class*="comment"]');
+                        for (var c = 0; c < commentCards.length; c++) {
+                            var cc = commentCards[c];
+                            if (cc.offsetHeight > 0 && cc.offsetHeight < 420) {
+                                var ct = (cc.innerText || cc.textContent || '').trim().toLowerCase();
+                                if (/^comments\b/.test(ct) || /^top comments\b/.test(ct)) {
+                                    cc.style.setProperty('display', 'none', 'important');
+                                }
+                            }
+                        }
+                        var metaSpans = document.querySelectorAll('ytm-slim-video-metadata-section-renderer span, .slim-video-metadata-header span');
+                        for (var sIdx = 0; sIdx < metaSpans.length; sIdx++) {
+                            var sp = metaSpans[sIdx];
+                            if (sp.children.length === 0) {
+                                var stxt = (sp.textContent || '').trim().toLowerCase();
+                                if (/^\d+([.,]\d+)?\s*[kmb]?\s*likes?$/.test(stxt)) {
+                                    sp.style.setProperty('display', 'none', 'important');
+                                }
                             }
                         }
                         // Darken any bright white/light floating bars (like the "Next:" playlist bar on m.youtube.com)
@@ -780,11 +811,24 @@ class HybridWebPlayerController(
                 };
                 window.__exoCleanHeader();
 
-                // Video telemetry loop (600ms) for Watch History, Resume, Share, exact PiP aspect ratio & play state
+                // Video telemetry + safe ad-mute / Skip-button auto-clicker (400ms)
                 setInterval(function() {
                     try {
                         if (window.__exoCleanHeader) window.__exoCleanHeader();
                         var v = document.querySelector('video');
+                        var mp = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                        var adActive = !!(mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting')));
+                        if (window.__exoAdBlockEnabled !== false && adActive) {
+                            var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-overlay-close-button, #movie_player button[aria-label*="Skip ad" i]');
+                            if (skipBtn) skipBtn.click();
+                            if (v && !v.muted) {
+                                window.__exoWasMutedForAd = true;
+                                v.muted = true;
+                            }
+                        } else if (v && window.__exoWasMutedForAd && !adActive) {
+                            window.__exoWasMutedForAd = false;
+                            v.muted = false;
+                        }
                         if (v) {
                             var playing = !v.paused && !v.ended && v.readyState > 1;
                             window.ExoBridge.postVideoState(
@@ -798,7 +842,7 @@ class HybridWebPlayerController(
                             );
                         }
                     } catch(e) {}
-                }, 600);
+                }, 400);
             })();
         """.trimIndent()
     }

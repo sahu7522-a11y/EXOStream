@@ -191,7 +191,7 @@ fun SettingsScreen(
             )
             SettingsToggleRow(
                 title = "Ad & Tracker Shield",
-                subtitle = "Blocks third-party ad/tracker domains & hides feed ad banners (first-party stream ads require Premium)",
+                subtitle = "Blocks third-party ad/IMA SDK domains, hides sponsored cards, mutes & auto-skips ads",
                 checked = adBlockEnabled,
                 onCheckedChange = onAdBlockToggle
             )

@@ -93,11 +93,6 @@ fun WebStreamScreen(
     var controlsExpanded by remember { mutableStateOf(false) }
     var landscapeOverlayVisible by remember { mutableStateOf(true) }
 
-    // Automatically show the watch control dock on video pages so functions are never hidden; user can still collapse via Hide
-    LaunchedEffect(webState.isWatchPage) {
-        controlsExpanded = webState.isWatchPage
-    }
-
     // Auto-show full landscape HUD briefly when rotating into landscape, then tuck into corner pills
     LaunchedEffect(isCleanLandscape, landscapeOverlayVisible, webState.isVideoPlaying, showZoomHud) {
         if (isCleanLandscape && !inPipMode && landscapeOverlayVisible && webState.isVideoPlaying && !showZoomHud) {
@@ -339,25 +334,15 @@ fun WebStreamScreen(
                     .fillMaxWidth()
                     .background(Color(0xFF0A0A0F))
             ) {
-                // Slim right-aligned toggle strip (26dp)
+                // Slim right-aligned toggle strip (24dp) — zero duplicate timestamp or progress bar!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(26.dp)
+                        .height(24.dp)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    if (webState.isWatchPage && webState.durationMs > 0L) {
-                        Text(
-                            text = "${com.exo.stream.data.formatTimeMs(webState.positionMs)} / ${com.exo.stream.data.formatTimeMs(webState.durationMs)}",
-                            color = ExoColors.Cyan,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    } else {
-                        Spacer(Modifier.width(4.dp))
-                    }
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -393,15 +378,6 @@ fun WebStreamScreen(
                             .fillMaxWidth()
                             .background(Color(0xFF0C0C12))
                     ) {
-                        if (webState.isWatchPage && webState.durationMs > 0L) {
-                            BigProgressBar(
-                                positionMs = webState.positionMs,
-                                bufferedPositionMs = webState.positionMs,
-                                durationMs = webState.durationMs,
-                                onSeekTo = { controller.seekToMs(it) },
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                            )
-                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -411,7 +387,6 @@ fun WebStreamScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             WebControlPill(Icons.Default.Speed, "Premium", ExoColors.Gold, onOpenPremiumTools)
-                            WebControlPill(Icons.Default.Tune, "Quality/CC", ExoColors.Cyan) { controller.openYouTubePlayerSettings() }
                             WebControlPill(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { controller.goBack() }
                             WebControlPill(Icons.Default.SkipPrevious, "Prev", Color.White) { controller.skipPrev() }
                             WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }

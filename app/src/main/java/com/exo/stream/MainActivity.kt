@@ -274,7 +274,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (app.preferences.autoPipEnabled.value && isAnyMediaPlaying()) {
+        if (!isInPictureInPictureMode &&
+            app.preferences.autoPipEnabled.value &&
+            isAnyMediaPlaying()
+        ) {
             enterPipModeNow()
         }
     }
@@ -313,6 +316,9 @@ class MainActivity : ComponentActivity() {
                 }
                 webController.setPipCssMode(true)
                 webController.ensurePlayingForPip()
+                // Retry play after Chromium's async onHideCustomView finishes (MIUI/HyperOS fix)
+                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 180L)
+                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 450L)
             }
         } else {
             webController.setPipCssMode(false)
@@ -426,24 +432,47 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterPipModeNow() {
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            android.widget.Toast.makeText(this, "PiP supported nahi hai is device par", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isInPictureInPictureMode) return
         val webTarget = isWebPipTarget()
-        if (webTarget) {
-            // Exit Chromium's detached fullscreen SurfaceView before PiP so MIUI/HyperOS never draws black!
-            if (webController.state.value.customFullscreenView != null) {
-                webController.exitFullscreenCustomView()
+        val launchPip = {
+            runCatching {
+                val entered = enterPictureInPictureMode(buildPipParams())
+                if (!entered) {
+                    android.widget.Toast.makeText(
+                        this,
+                        "PiP permission allow karo: Settings -> Apps -> ✰ĖӾØ✰ -> Picture-in-picture",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }.onFailure { err ->
+                android.widget.Toast.makeText(
+                    this,
+                    "PiP failed: ${err.localizedMessage ?: "Enable PiP in App Settings"}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
             }
+        }
+        if (webTarget) {
+            val hadCustomFs = webController.state.value.customFullscreenView != null
             activeTabState.value = AppTab.WEB
             playerDisplayModeState.value = PlayerDisplayMode.HIDDEN
             webController.setPipCssMode(true)
             webController.ensurePlayingForPip()
-            setLandscapeMode(false)
+            if (hadCustomFs) {
+                // Exit Chromium's detached fullscreen SurfaceView first, then wait 1 frame before PiP
+                // (DO NOT call setLandscapeMode(false) synchronously — it cancels PiP on MIUI/HyperOS!)
+                webController.exitFullscreenCustomView()
+                window.decorView.postDelayed({ launchPip() }, 80L)
+                return
+            }
         } else if (app.playbackController.state.value.currentItem != null) {
             playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
         }
-        runCatching {
-            enterPictureInPictureMode(buildPipParams())
-        }
+        launchPip()
     }
 
     private fun requestNotificationPermissionIfNeeded() {
