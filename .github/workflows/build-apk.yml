@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.0.2)"
+        description: "Release version name (e.g. 1.0.3)"
         required: false
         default: ""
 
@@ -95,21 +95,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "dist/EXOStream-v${{ steps.version.outputs.name }}-release.apk"
           ls -lh dist/
 
-      - name: Upload Debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: EXOStream-debug-apk
-          path: dist/*-debug.apk
-          retention-days: 30
-
-      - name: Upload Release APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: EXOStream-release-apk
-          path: dist/*-release.apk
-          retention-days: 30
-
-      - name: Publish GitHub Release (powers in-app updates)
+      - name: Publish GitHub Release (primary APK delivery & in-app updates)
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
         uses: softprops/action-gh-release@v2
         with:
@@ -120,3 +106,19 @@ jobs:
           files: |
             dist/*-release.apk
             dist/*-debug.apk
+
+      - name: Upload Debug APK artifact (optional)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXOStream-debug-apk
+          path: dist/*-debug.apk
+          retention-days: 7
+
+      - name: Upload Release APK artifact (optional)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXOStream-release-apk
+          path: dist/*-release.apk
+          retention-days: 7
