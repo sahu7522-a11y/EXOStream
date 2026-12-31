@@ -93,6 +93,11 @@ fun WebStreamScreen(
     var controlsExpanded by remember { mutableStateOf(false) }
     var landscapeOverlayVisible by remember { mutableStateOf(true) }
 
+    // Automatically show the watch control dock on video pages so functions are never hidden; user can still collapse via Hide
+    LaunchedEffect(webState.isWatchPage) {
+        controlsExpanded = webState.isWatchPage
+    }
+
     // Auto-show full landscape HUD briefly when rotating into landscape, then tuck into corner pills
     LaunchedEffect(isCleanLandscape, landscapeOverlayVisible, webState.isVideoPlaying, showZoomHud) {
         if (isCleanLandscape && !inPipMode && landscapeOverlayVisible && webState.isVideoPlaying && !showZoomHud) {
@@ -215,6 +220,9 @@ fun WebStreamScreen(
                             )
                             IconButton(onClick = onOpenPremiumTools, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Default.Speed, "Premium", tint = ExoColors.Gold, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { controller.openYouTubePlayerSettings() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.Tune, "Quality / CC", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             IconButton(onClick = { showZoomHud = !showZoomHud }, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Default.ZoomIn, "8× Zoom", tint = if (showZoomHud) ExoColors.Cyan else Color.White, modifier = Modifier.size(20.dp))
@@ -403,6 +411,7 @@ fun WebStreamScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             WebControlPill(Icons.Default.Speed, "Premium", ExoColors.Gold, onOpenPremiumTools)
+                            WebControlPill(Icons.Default.Tune, "Quality/CC", ExoColors.Cyan) { controller.openYouTubePlayerSettings() }
                             WebControlPill(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { controller.goBack() }
                             WebControlPill(Icons.Default.SkipPrevious, "Prev", Color.White) { controller.skipPrev() }
                             WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
