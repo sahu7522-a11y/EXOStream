@@ -1,0 +1,997 @@
+package com.exo.stream
+
+import android.Manifest
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.exo.stream.auth.AuthResult
+import com.exo.stream.data.AppUpdateInfo
+import com.exo.stream.data.MediaCatalog
+import com.exo.stream.data.MediaItemModel
+import com.exo.stream.data.StreamSourceType
+import com.exo.stream.data.VideoAspectMode
+import com.exo.stream.data.WatchHistoryEntry
+import com.exo.stream.ui.components.BlackScreenAudioMode
+import com.exo.stream.ui.components.ExoBrandHeader
+import com.exo.stream.ui.components.FullscreenPlayer
+import com.exo.stream.ui.components.MiniPlayerBar
+import com.exo.stream.ui.components.QualitySheet
+import com.exo.stream.ui.components.ShareCopyActions
+import com.exo.stream.ui.screens.DownloadsScreen
+import com.exo.stream.ui.screens.HistoryScreen
+import com.exo.stream.ui.screens.HomeScreen
+import com.exo.stream.ui.screens.SettingsScreen
+import com.exo.stream.ui.screens.WebStreamScreen
+import com.exo.stream.ui.state.AppTab
+import com.exo.stream.ui.state.PlayerDisplayMode
+import com.exo.stream.ui.theme.ExoColors
+import com.exo.stream.ui.theme.ExoStreamTheme
+import com.exo.stream.webview.HybridWebPlayerController
+import kotlinx.coroutines.launch
+
+@OptIn(UnstableApi::class)
+class MainActivity : ComponentActivity() {
+
+    private val app: ExoApplication
+        get() = application as ExoApplication
+
+    private lateinit var webController: HybridWebPlayerController
+    private val isInPipState = mutableStateOf(false)
+    private val activeTabState = mutableStateOf(AppTab.HOME)
+    private val playerDisplayModeState = mutableStateOf(PlayerDisplayMode.HIDDEN)
+    private var videoBoundsRect: Rect? = null
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val webActive = activeTabState.value == AppTab.WEB &&
+                playerDisplayModeState.value != PlayerDisplayMode.EXPANDED &&
+                webController.state.value.isVideoPlaying
+            when (intent?.action) {
+                ACTION_PIP_PLAY_PAUSE -> {
+                    if (webActive || app.playbackController.state.value.currentItem == null) {
+                        webController.togglePlayPause()
+                    } else {
+                        app.playbackController.togglePlayPause()
+                    }
+                    updatePipParams()
+                }
+                ACTION_PIP_NEXT -> {
+                    if (webActive || app.playbackController.state.value.currentItem == null) {
+                        webController.skipNext()
+                    } else {
+                        app.playbackController.skipNext()
+                    }
+                }
+                ACTION_PIP_PREV -> {
+                    if (webActive || app.playbackController.state.value.currentItem == null) {
+                        webController.skipPrev()
+                    } else {
+                        app.playbackController.skipPrev()
+                    }
+                }
+            }
+        }
+    }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val audioPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                val pState = app.playbackController.state.value
+                app.visualizerEngine.attach(pState.audioSessionId, pState.isPlaying)
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        app.playbackController.connect()
+        requestNotificationPermissionIfNeeded()
+
+        webController = HybridWebPlayerController(
+            context = this,
+            onScrollDirection = { isDown ->
+                searchVisibleHint?.invoke(!isDown)
+            },
+            onHistoryTick = { url, title, posMs, durMs ->
+                lifecycleScope.launch {
+                    app.database.upsertHistory(
+                        WatchHistoryEntry(
+                            id = "web_${url.hashCode()}",
+                            title = title,
+                            channel = "YouTube Web",
+                            streamUrl = url,
+                            webUrl = url,
+                            thumbnailUrl = "",
+                            sourceType = StreamSourceType.WEB_STREAM,
+                            positionMs = posMs,
+                            durationMs = durMs,
+                            watchedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            },
+            onGoogleLoginDetected = {
+                app.googleAuthManager.markWebViewGoogleSession()
+            }
+        ).apply {
+            adBlockEnabled = app.preferences.adBlockEnabled.value
+            setBackgroundAudioEnabled(app.preferences.backgroundAudioEnabled.value)
+            loadUrl("https://m.youtube.com/")
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PIP_PLAY_PAUSE)
+            addAction(ACTION_PIP_NEXT)
+            addAction(ACTION_PIP_PREV)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pipActionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(pipActionReceiver, filter)
+        }
+
+        handleIncomingIntent(intent)
+
+        setContent {
+            ExoStreamTheme {
+                ExoStreamRoot()
+            }
+        }
+    }
+
+    private var searchVisibleHint: ((Boolean) -> Unit)? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        intent ?: return
+        val sharedText = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        } ?: return
+
+        val urlRegex = Regex("https?://\\S+")
+        val matchedUrl = urlRegex.find(sharedText)?.value ?: return
+        val item = MediaCatalog.fromCustomUrl(matchedUrl)
+        if (item.sourceType == StreamSourceType.EXO_STREAM) {
+            app.playbackController.playItem(item, listOf(item) + MediaCatalog.featuredItems)
+            playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
+        } else {
+            webController.loadUrl(item.webUrl)
+            activeTabState.value = AppTab.WEB
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (app.preferences.autoPipEnabled.value && isAnyMediaPlaying()) {
+            enterPipModeNow()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipState.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            // Keep playback uninterrupted in PiP
+            WindowCompat.getInsetsController(window, window.decorView)
+                .hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            WindowCompat.getInsetsController(window, window.decorView)
+                .show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Intentionally DO NOT pause ExoPlayer or WebView here:
+        // playback must continue seamlessly in PiP and background audio mode!
+        app.playbackController.saveHistoryNow()
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipActionReceiver) }
+        app.visualizerEngine.release()
+        webController.destroy()
+        super.onDestroy()
+    }
+
+    private fun isAnyMediaPlaying(): Boolean {
+        val exoPlaying = app.playbackController.state.value.isPlaying
+        val webPlaying = webController.state.value.isVideoPlaying
+        return exoPlaying || webPlaying
+    }
+
+    private fun buildPipParams(): PictureInPictureParams {
+        val pState = app.playbackController.state.value
+        val aspect = if (pState.videoWidth > 0 && pState.videoHeight > 0) {
+            val raw = pState.videoWidth.toFloat() / pState.videoHeight.toFloat()
+            val clamped = raw.coerceIn(0.45f, 2.35f)
+            Rational((clamped * 1000).toInt(), 1000)
+        } else {
+            Rational(16, 9)
+        }
+
+        val playing = isAnyMediaPlaying()
+        val prevAction = RemoteAction(
+            Icon.createWithResource(this, R.drawable.ic_pip_prev),
+            getString(R.string.pip_action_prev),
+            getString(R.string.pip_action_prev),
+            PendingIntent.getBroadcast(
+                this, 101, Intent(ACTION_PIP_PREV).setPackage(packageName),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        )
+        val playPauseAction = RemoteAction(
+            Icon.createWithResource(
+                this,
+                if (playing) R.drawable.ic_pip_pause else R.drawable.ic_pip_play
+            ),
+            getString(if (playing) R.string.pip_action_pause else R.string.pip_action_play),
+            getString(if (playing) R.string.pip_action_pause else R.string.pip_action_play),
+            PendingIntent.getBroadcast(
+                this, 102, Intent(ACTION_PIP_PLAY_PAUSE).setPackage(packageName),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        )
+        val nextAction = RemoteAction(
+            Icon.createWithResource(this, R.drawable.ic_pip_next),
+            getString(R.string.pip_action_next),
+            getString(R.string.pip_action_next),
+            PendingIntent.getBroadcast(
+                this, 103, Intent(ACTION_PIP_NEXT).setPackage(packageName),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        )
+
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(aspect)
+            .setActions(listOf(prevAction, playPauseAction, nextAction))
+
+        videoBoundsRect?.takeIf { !it.isEmpty }?.let {
+            builder.setSourceRectHint(it)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(app.preferences.autoPipEnabled.value && playing)
+            builder.setSeamlessResizeEnabled(true)
+        }
+
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            runCatching { setPictureInPictureParams(buildPipParams()) }
+        }
+    }
+
+    private fun enterPipModeNow() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        // Ensure fullscreen player is focused if ExoPlayer has an active video
+        if (app.playbackController.state.value.currentItem != null &&
+            activeTabState.value != AppTab.WEB
+        ) {
+            playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
+        }
+        runCatching {
+            enterPictureInPictureMode(buildPipParams())
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun setLandscapeMode(landscape: Boolean) {
+        requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (landscape) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    @Composable
+    private fun ExoStreamRoot() {
+        val scope = rememberCoroutineScope()
+        val snackbarHostState = remember { SnackbarHostState() }
+
+        val playbackState by app.playbackController.state.collectAsState()
+        val webState by webController.state.collectAsState()
+        val history by app.database.historyFlow.collectAsState()
+        val downloads by app.database.downloadsFlow.collectAsState()
+        val selectedQuality by app.preferences.selectedQuality.collectAsState()
+        val dataSaverEnabled by app.preferences.dataSaverEnabled.collectAsState()
+        val backgroundAudioEnabled by app.preferences.backgroundAudioEnabled.collectAsState()
+        val autoPipEnabled by app.preferences.autoPipEnabled.collectAsState()
+        val aspectMode by app.preferences.aspectMode.collectAsState()
+        val adBlockEnabled by app.preferences.adBlockEnabled.collectAsState()
+        val account by app.preferences.googleAccount.collectAsState()
+        val updateRepo by app.preferences.updateRepo.collectAsState()
+        val webClientId by app.preferences.webClientId.collectAsState()
+        val visualizerLevels by app.visualizerEngine.levels.collectAsState()
+
+        val activeTab by activeTabState
+        val playerDisplayMode by playerDisplayModeState
+        val inPip by isInPipState
+
+        var searchQuery by remember { mutableStateOf("") }
+        var searchBarVisible by remember { mutableStateOf(true) }
+        var showQualitySheet by remember { mutableStateOf(false) }
+        var showBlackScreenAudio by remember { mutableStateOf(false) }
+        var isLandscapeFullscreen by remember { mutableStateOf(false) }
+
+        var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+        var updateChecking by remember { mutableStateOf(false) }
+        var updateProgress by remember { mutableStateOf<Float?>(null) }
+        var updateMessage by remember { mutableStateOf<String?>(null) }
+
+        // Hook WebView scroll callback to auto-hiding search bar
+        DisposableEffect(Unit) {
+            searchVisibleHint = { visible ->
+                if (searchQuery.isBlank()) searchBarVisible = visible
+            }
+            onDispose { searchVisibleHint = null }
+        }
+
+        // Keep Android 12+ PiP params synced live with playing state & aspect ratio
+        LaunchedEffect(
+            playbackState.isPlaying,
+            playbackState.videoWidth,
+            playbackState.videoHeight,
+            webState.isVideoPlaying,
+            autoPipEnabled
+        ) {
+            updatePipParams()
+        }
+
+        // Attach visualizer engine when Black-Screen Audio Mode is active
+        LaunchedEffect(showBlackScreenAudio, playbackState.isPlaying, playbackState.audioSessionId, webState.isVideoPlaying) {
+            if (showBlackScreenAudio) {
+                val isPlaying = if (playerDisplayMode != PlayerDisplayMode.HIDDEN) {
+                    playbackState.isPlaying
+                } else webState.isVideoPlaying
+                app.visualizerEngine.attach(playbackState.audioSessionId, isPlaying)
+            } else {
+                app.visualizerEngine.release()
+            }
+        }
+
+        // Single persistent PlayerView backed by TextureView (via XML surface_type="texture_view")
+        // so switching Expanded <-> MiniPlayer <-> Landscape <-> PiP NEVER flashes black!
+        val playerView = remember {
+            (LayoutInflater.from(this@MainActivity)
+                .inflate(R.layout.exo_texture_player_view, null, false) as PlayerView).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+        }
+
+        LaunchedEffect(app.playbackController.exoPlayer, playbackState.currentItem?.id) {
+            val exo = app.playbackController.exoPlayer
+            if (exo != null && playerView.player !== exo) {
+                playerView.player = exo
+            }
+        }
+
+        LaunchedEffect(aspectMode) {
+            playerView.resizeMode = when (aspectMode) {
+                VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                VideoAspectMode.ZOOM_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+            }
+        }
+
+        val exoSurfaceContent: @Composable () -> Unit = {
+            AndroidView(
+                factory = {
+                    (playerView.parent as? ViewGroup)?.removeView(playerView)
+                    playerView
+                },
+                update = { pv ->
+                    val exo = app.playbackController.exoPlayer
+                    if (exo != null && pv.player !== exo) {
+                        pv.player = exo
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Back button handling: exit audio mode -> exit landscape -> collapse player -> web back -> exit
+        BackHandler(
+            enabled = showBlackScreenAudio ||
+                isLandscapeFullscreen ||
+                playerDisplayMode == PlayerDisplayMode.EXPANDED ||
+                (activeTab == AppTab.WEB && webState.canGoBack)
+        ) {
+            when {
+                showBlackScreenAudio -> showBlackScreenAudio = false
+                isLandscapeFullscreen -> {
+                    isLandscapeFullscreen = false
+                    setLandscapeMode(false)
+                }
+                playerDisplayMode == PlayerDisplayMode.EXPANDED -> {
+                    playerDisplayModeState.value = PlayerDisplayMode.MINI
+                }
+                activeTab == AppTab.WEB -> webController.goBack()
+            }
+        }
+
+        fun showToast(msg: String) {
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+        }
+
+        fun playMediaItem(item: MediaItemModel) {
+            if (item.sourceType == StreamSourceType.WEB_STREAM) {
+                webController.loadUrl(item.webUrl, item.lastPositionMs)
+                activeTabState.value = AppTab.WEB
+                searchBarVisible = false
+                if (playerDisplayModeState.value == PlayerDisplayMode.EXPANDED) {
+                    playerDisplayModeState.value = PlayerDisplayMode.MINI
+                }
+            } else {
+                app.playbackController.playItem(item, MediaCatalog.featuredItems)
+                playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
+                searchBarVisible = false
+            }
+        }
+
+        fun handleDownload(item: MediaItemModel) {
+            app.downloadManager.startDownload(item)
+                .onSuccess { showToast("Downloading: ${item.title}") }
+                .onFailure { showToast(it.message ?: "Cannot download this link.") }
+        }
+
+        fun enterBlackScreenAudio() {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            showBlackScreenAudio = true
+        }
+
+        // ─── 1. PURE PICTURE-IN-PICTURE MODE (ZERO CHROME, ZERO BLACK SCREEN) ───
+        if (inPip) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                val customFs = webState.customFullscreenView
+                when {
+                    customFs != null -> {
+                        AndroidView(
+                            factory = {
+                                (customFs.parent as? ViewGroup)?.removeView(customFs)
+                                customFs
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    activeTab == AppTab.WEB && playerDisplayMode != PlayerDisplayMode.EXPANDED && webState.isVideoPlaying -> {
+                        AndroidView(
+                            factory = {
+                                webController.webView.apply {
+                                    (parent as? ViewGroup)?.removeView(this)
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    playbackState.currentItem != null -> {
+                        exoSurfaceContent()
+                    }
+                    else -> {
+                        AndroidView(
+                            factory = {
+                                webController.webView.apply {
+                                    (parent as? ViewGroup)?.removeView(this)
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        // ─── 2. MAIN APP SHELL ───
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ExoColors.Background)
+        ) {
+            Scaffold(
+                containerColor = ExoColors.Background,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    if (playerDisplayMode != PlayerDisplayMode.EXPANDED && !isLandscapeFullscreen) {
+                        ExoBrandHeader(
+                            searchVisible = searchBarVisible,
+                            searchQuery = searchQuery,
+                            dataSaverEnabled = dataSaverEnabled,
+                            account = account,
+                            onSearchQueryChange = { searchQuery = it },
+                            onSearchSubmit = { query ->
+                                val q = query.trim()
+                                if (q.isBlank()) return@ExoBrandHeader
+                                if (q.startsWith("http://") || q.startsWith("https://") || q.contains(".mp4") || q.contains(".m3u8")) {
+                                    playMediaItem(MediaCatalog.fromCustomUrl(q))
+                                } else {
+                                    webController.loadUrl(MediaCatalog.buildYouTubeSearchUrl(q))
+                                    activeTabState.value = AppTab.WEB
+                                    searchBarVisible = false
+                                }
+                            },
+                            onToggleSearch = { searchBarVisible = !searchBarVisible },
+                            onAccountClick = { activeTabState.value = AppTab.SETTINGS },
+                            onDataSaverClick = { showQualitySheet = true },
+                            modifier = Modifier.statusBarsPadding()
+                        )
+                    }
+                },
+                bottomBar = {
+                    if (playerDisplayMode != PlayerDisplayMode.EXPANDED && !isLandscapeFullscreen) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ExoColors.Surface)
+                                .navigationBarsPadding()
+                        ) {
+                            if (playerDisplayMode == PlayerDisplayMode.MINI && playbackState.currentItem != null) {
+                                val miniItem = playbackState.currentItem!!
+                                val progress = if (playbackState.durationMs > 0L) {
+                                    playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()
+                                } else 0f
+                                MiniPlayerBar(
+                                    title = miniItem.title,
+                                    subtitle = miniItem.channel,
+                                    isPlaying = playbackState.isPlaying,
+                                    progress = progress,
+                                    videoPreview = { exoSurfaceContent() },
+                                    onExpand = { playerDisplayModeState.value = PlayerDisplayMode.EXPANDED },
+                                    onPlayPause = { app.playbackController.togglePlayPause() },
+                                    onNext = { app.playbackController.skipNext() },
+                                    onClose = {
+                                        app.playbackController.stopAndClear()
+                                        playerDisplayModeState.value = PlayerDisplayMode.HIDDEN
+                                    }
+                                )
+                            }
+
+                            NavigationBar(containerColor = ExoColors.Surface) {
+                                val navItems = listOf(
+                                    Triple(AppTab.HOME, Icons.Default.Home, "Home"),
+                                    Triple(AppTab.WEB, Icons.Default.Language, "YouTube"),
+                                    Triple(AppTab.HISTORY, Icons.Default.History, "History"),
+                                    Triple(AppTab.DOWNLOADS, Icons.Default.Download, "Downloads"),
+                                    Triple(AppTab.SETTINGS, Icons.Default.Settings, "Settings")
+                                )
+                                navItems.forEach { (tab, icon, label) ->
+                                    NavigationBarItem(
+                                        selected = activeTab == tab,
+                                        onClick = { activeTabState.value = tab },
+                                        icon = { Icon(icon, contentDescription = label) },
+                                        label = { Text(label, maxLines = 1) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = ExoColors.Accent,
+                                            selectedTextColor = ExoColors.Accent,
+                                            unselectedIconColor = ExoColors.TextSecondary,
+                                            unselectedTextColor = ExoColors.TextSecondary,
+                                            indicatorColor = ExoColors.AccentSoft
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    when (activeTab) {
+                        AppTab.HOME -> HomeScreen(
+                            searchQuery = searchQuery,
+                            history = history,
+                            onScrollDirection = { isDown ->
+                                if (searchQuery.isBlank()) searchBarVisible = !isDown
+                            },
+                            onPlayItem = { playMediaItem(it) },
+                            onShareItem = { ShareCopyActions.shareVideo(this@MainActivity, it.title, it.shareUrl) },
+                            onCopyLinkItem = {
+                                if (ShareCopyActions.copyLink(this@MainActivity, it.shareUrl)) {
+                                    showToast("Link copied to clipboard")
+                                }
+                            },
+                            onDownloadItem = { handleDownload(it) },
+                            bottomPaddingDp = 16
+                        )
+
+                        AppTab.WEB -> WebStreamScreen(
+                            controller = webController,
+                            webState = webState,
+                            onEnterPip = { enterPipModeNow() },
+                            onOpenBlackScreenAudio = { enterBlackScreenAudio() },
+                            onShare = { t, u -> ShareCopyActions.shareVideo(this@MainActivity, t, u) },
+                            onCopyLink = { u ->
+                                if (ShareCopyActions.copyLink(this@MainActivity, u)) {
+                                    showToast("Link copied to clipboard")
+                                }
+                            }
+                        )
+
+                        AppTab.HISTORY -> HistoryScreen(
+                            history = history,
+                            onResumeItem = { playMediaItem(it) },
+                            onRemoveEntry = { id ->
+                                scope.launch { app.database.removeHistoryItem(id) }
+                            },
+                            onClearAll = {
+                                scope.launch {
+                                    app.database.clearHistory()
+                                    showToast("Watch history cleared")
+                                }
+                            },
+                            onShare = { ShareCopyActions.shareVideo(this@MainActivity, it.title, it.shareUrl) },
+                            onCopyLink = {
+                                if (ShareCopyActions.copyLink(this@MainActivity, it.shareUrl)) {
+                                    showToast("Link copied to clipboard")
+                                }
+                            }
+                        )
+
+                        AppTab.DOWNLOADS -> DownloadsScreen(
+                            downloads = downloads,
+                            onStartCustomDownload = { handleDownload(it) },
+                            onPlayOffline = { record ->
+                                val offlineItem = app.downloadManager.toOfflineMediaItem(record)
+                                val offlineQueue = downloads
+                                    .filter { it.status == com.exo.stream.data.DownloadStatus.COMPLETED }
+                                    .map { app.downloadManager.toOfflineMediaItem(it) }
+                                app.playbackController.playItem(offlineItem, offlineQueue)
+                                playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
+                            },
+                            onPause = { app.downloadManager.pauseDownload(it) },
+                            onResume = { app.downloadManager.resumeDownload(it) },
+                            onDelete = {
+                                app.downloadManager.deleteDownload(it)
+                                showToast("Deleted: ${it.title}")
+                            }
+                        )
+
+                        AppTab.SETTINGS -> SettingsScreen(
+                            account = account,
+                            webClientId = webClientId,
+                            selectedQuality = selectedQuality,
+                            dataSaverEnabled = dataSaverEnabled,
+                            backgroundAudioEnabled = backgroundAudioEnabled,
+                            autoPipEnabled = autoPipEnabled,
+                            adBlockEnabled = adBlockEnabled,
+                            updateRepo = updateRepo,
+                            updateInfo = updateInfo,
+                            updateChecking = updateChecking,
+                            updateProgress = updateProgress,
+                            updateMessage = updateMessage,
+                            onGoogleSignInClick = {
+                                scope.launch {
+                                    when (val res = app.googleAuthManager.signInWithCredentialManager()) {
+                                        is AuthResult.Success -> showToast("Signed in as ${res.profile.displayName}")
+                                        is AuthResult.UseWebViewFallback -> {
+                                            showToast(res.reason)
+                                            webController.openGoogleSignIn()
+                                            activeTabState.value = AppTab.WEB
+                                        }
+                                        is AuthResult.Error -> showToast(res.message)
+                                    }
+                                }
+                            },
+                            onWebSignInClick = {
+                                webController.openGoogleSignIn()
+                                activeTabState.value = AppTab.WEB
+                            },
+                            onSignOutClick = {
+                                scope.launch {
+                                    app.googleAuthManager.signOut()
+                                    showToast("Signed out")
+                                }
+                            },
+                            onSaveWebClientId = { app.preferences.setWebClientId(it) },
+                            onOpenQualitySheet = { showQualitySheet = true },
+                            onDataSaverToggle = { enabled ->
+                                app.preferences.setDataSaverEnabled(enabled)
+                                app.playbackController.applyQualitySettings()
+                                webController.applyDataSaverHint(enabled)
+                            },
+                            onBackgroundAudioToggle = { enabled ->
+                                app.preferences.setBackgroundAudioEnabled(enabled)
+                                webController.setBackgroundAudioEnabled(enabled)
+                            },
+                            onAutoPipToggle = {
+                                app.preferences.setAutoPipEnabled(it)
+                                updatePipParams()
+                            },
+                            onAdBlockToggle = {
+                                app.preferences.setAdBlockEnabled(it)
+                                webController.adBlockEnabled = it
+                            },
+                            onSaveUpdateRepo = { app.preferences.setUpdateRepo(it) },
+                            onCheckForUpdate = { repo ->
+                                scope.launch {
+                                    updateChecking = true
+                                    updateMessage = null
+                                    app.preferences.setUpdateRepo(repo)
+                                    app.updateManager.checkForUpdate(repo)
+                                        .onSuccess { info ->
+                                            updateInfo = info
+                                            updateMessage = if (info.isUpdateAvailable) {
+                                                "Update v${info.latestVersion} ready!"
+                                            } else {
+                                                "You are up to date (v${info.currentVersion})."
+                                            }
+                                        }
+                                        .onFailure {
+                                            updateMessage = it.message ?: "Update check failed."
+                                        }
+                                    updateChecking = false
+                                }
+                            },
+                            onInstallUpdate = { info ->
+                                scope.launch {
+                                    updateProgress = 0f
+                                    app.updateManager.downloadApk(info) { prog ->
+                                        updateProgress = prog
+                                    }.onSuccess { apkFile ->
+                                        updateProgress = null
+                                        val started = app.updateManager.installApkInPlace(apkFile)
+                                        if (!started) {
+                                            updateMessage = "Allow 'Install unknown apps' and tap Download & Install again."
+                                        }
+                                    }.onFailure {
+                                        updateProgress = null
+                                        updateMessage = it.message ?: "APK download failed."
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // ─── 3. EXPANDED FULLSCREEN EXOPLAYER OVERLAY ───
+            AnimatedVisibility(
+                visible = playerDisplayMode == PlayerDisplayMode.EXPANDED && playbackState.currentItem != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isLandscapeFullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+            ) {
+                FullscreenPlayer(
+                    playbackState = playbackState,
+                    selectedQuality = selectedQuality,
+                    dataSaverEnabled = dataSaverEnabled,
+                    isFullscreenLandscape = isLandscapeFullscreen,
+                    videoSurface = { exoSurfaceContent() },
+                    onMinimize = {
+                        if (isLandscapeFullscreen) {
+                            isLandscapeFullscreen = false
+                            setLandscapeMode(false)
+                        }
+                        playerDisplayModeState.value = PlayerDisplayMode.MINI
+                    },
+                    onEnterPip = { enterPipModeNow() },
+                    onToggleFullscreen = {
+                        isLandscapeFullscreen = !isLandscapeFullscreen
+                        setLandscapeMode(isLandscapeFullscreen)
+                    },
+                    onOpenQualitySheet = { showQualitySheet = true },
+                    onOpenBlackScreenAudio = { enterBlackScreenAudio() },
+                    onPlayPause = { app.playbackController.togglePlayPause() },
+                    onSeekBack10 = { app.playbackController.seekBy(-10_000L) },
+                    onSeekForward10 = { app.playbackController.seekBy(10_000L) },
+                    onSeekTo = { app.playbackController.seekTo(it) },
+                    onPrev = { app.playbackController.skipPrev() },
+                    onNext = { app.playbackController.skipNext() },
+                    onShare = { ShareCopyActions.shareVideo(this@MainActivity, it.title, it.shareUrl) },
+                    onCopyLink = {
+                        if (ShareCopyActions.copyLink(this@MainActivity, it.shareUrl)) {
+                            showToast("Link copied to clipboard")
+                        }
+                    },
+                    onDownload = { handleDownload(it) },
+                    onQueueItemClick = { app.playbackController.playItem(it, playbackState.queue) },
+                    onVideoBoundsChanged = { rect ->
+                        videoBoundsRect = rect
+                        updatePipParams()
+                    }
+                )
+            }
+
+            // ─── 4. HTML5 WEBVIEW FULLSCREEN VIEW ───
+            webState.customFullscreenView?.let { customView ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = {
+                            (customView.parent as? ViewGroup)?.removeView(customView)
+                            customView
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // ─── 5. BLACK-SCREEN AUDIO MODE WITH VISUALIZER ───
+            AnimatedVisibility(
+                visible = showBlackScreenAudio,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
+                BlackScreenAudioMode(
+                    title = if (usingExo) playbackState.currentItem?.title.orEmpty() else webState.videoTitle.ifBlank { webState.pageTitle },
+                    subtitle = if (usingExo) playbackState.currentItem?.channel.orEmpty() else "YouTube Audio Stream",
+                    isPlaying = if (usingExo) playbackState.isPlaying else webState.isVideoPlaying,
+                    visualizerLevels = visualizerLevels,
+                    volume = playbackState.volume,
+                    onVolumeChange = { app.playbackController.setVolume(it) },
+                    onPlayPause = {
+                        if (usingExo) app.playbackController.togglePlayPause()
+                        else webController.togglePlayPause()
+                    },
+                    onSeekBack = {
+                        if (usingExo) app.playbackController.seekBy(-10_000L)
+                        else webController.seekBySeconds(-10)
+                    },
+                    onSeekForward = {
+                        if (usingExo) app.playbackController.seekBy(10_000L)
+                        else webController.seekBySeconds(10)
+                    },
+                    onPrev = {
+                        if (usingExo) app.playbackController.skipPrev()
+                        else webController.skipPrev()
+                    },
+                    onNext = {
+                        if (usingExo) app.playbackController.skipNext()
+                        else webController.skipNext()
+                    },
+                    onExit = { showBlackScreenAudio = false }
+                )
+            }
+
+            // ─── 6. QUALITY & DATA SAVER SHEET ───
+            if (showQualitySheet) {
+                QualitySheet(
+                    selectedQuality = selectedQuality,
+                    dataSaverEnabled = dataSaverEnabled,
+                    aspectMode = aspectMode,
+                    onQualitySelected = {
+                        app.preferences.setQuality(it)
+                        app.playbackController.applyQualitySettings()
+                        showToast("Quality set to ${it.label}")
+                    },
+                    onDataSaverToggle = { enabled ->
+                        app.preferences.setDataSaverEnabled(enabled)
+                        app.playbackController.applyQualitySettings()
+                        webController.applyDataSaverHint(enabled)
+                    },
+                    onAspectModeSelected = {
+                        app.preferences.setAspectMode(it)
+                    },
+                    onDismiss = { showQualitySheet = false }
+                )
+            }
+        }
+    }
+
+    companion object {
+        private const val ACTION_PIP_PLAY_PAUSE = "com.exo.stream.PIP_PLAY_PAUSE"
+        private const val ACTION_PIP_NEXT = "com.exo.stream.PIP_NEXT"
+        private const val ACTION_PIP_PREV = "com.exo.stream.PIP_PREV"
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="exo_background">#FF0A0A0C</color>
+    <color name="exo_surface">#FF141418</color>
+    <color name="exo_accent">#FFFF2D55</color>
+    <color name="exo_cyan">#FF00E5FF</color>
+    <color name="exo_white">#FFFFFFFF</color>
+    <color name="exo_black">#FF000000</color>
+</resources>

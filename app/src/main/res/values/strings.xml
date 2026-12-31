@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">✰ĖӾØ✰</string>
+    <string name="playback_channel_name">EXO Playback</string>
+    <string name="playback_channel_description">Controls for background audio and video playback</string>
+    <string name="download_channel_name">EXO Downloads</string>
+    <string name="download_channel_description">Progress notifications for offline media downloads</string>
+    <string name="pip_action_prev">Previous</string>
+    <string name="pip_action_play">Play</string>
+    <string name="pip_action_pause">Pause</string>
+    <string name="pip_action_next">Next</string>
+</resources>

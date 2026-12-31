@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer neon orbit ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z"
+        android:strokeWidth="3.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="86"
+                android:endY="86"
+                android:startX="22"
+                android:startY="22"
+                android:type="linear">
+                <item android:color="#FFFF2D55" android:offset="0" />
+                <item android:color="#FFFF6B35" android:offset="0.5" />
+                <item android:color="#FF00E5FF" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner stylized play triangle -->
+    <path android:pathData="M45,38 L72,54 L45,70 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="72"
+                android:endY="70"
+                android:startX="45"
+                android:startY="38"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFFF2D55" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Star accent top-left -->
+    <path
+        android:fillColor="#FF00E5FF"
+        android:pathData="M31,27 L32.6,31.2 L37,32 L32.6,32.8 L31,37 L29.4,32.8 L25,32 L29.4,31.2 Z" />
+    <!-- Star accent bottom-right -->
+    <path
+        android:fillColor="#FFFF2D55"
+        android:pathData="M77,71 L78.6,75.2 L83,76 L78.6,76.8 L77,81 L75.4,76.8 L71,76 L75.4,75.2 Z" />
+</vector>
