@@ -37,6 +37,12 @@ class AppPreferences(context: Context) {
     )
     val updateRepo: StateFlow<String> = _updateRepo.asStateFlow()
 
+    private val _autoCheckUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true))
+    val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
+    private val _updateGithubToken = MutableStateFlow(prefs.getString(KEY_UPDATE_TOKEN, "").orEmpty())
+    val updateGithubToken: StateFlow<String> = _updateGithubToken.asStateFlow()
+
     private val _googleAccount = MutableStateFlow(loadGoogleAccount())
     val googleAccount: StateFlow<GoogleAccountProfile?> = _googleAccount.asStateFlow()
 
@@ -79,6 +85,17 @@ class AppPreferences(context: Context) {
         val clean = repo.trim().removePrefix("https://github.com/").trim('/')
         prefs.edit().putString(KEY_UPDATE_REPO, clean).apply()
         _updateRepo.value = clean
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, enabled).apply()
+        _autoCheckUpdates.value = enabled
+    }
+
+    fun setUpdateGithubToken(token: String) {
+        val clean = token.trim()
+        prefs.edit().putString(KEY_UPDATE_TOKEN, clean).apply()
+        _updateGithubToken.value = clean
     }
 
     fun setWebClientId(clientId: String) {
@@ -136,6 +153,8 @@ class AppPreferences(context: Context) {
         private const val KEY_ASPECT_MODE = "aspect_mode"
         private const val KEY_AD_BLOCK = "ad_block"
         private const val KEY_UPDATE_REPO = "update_repo"
+        private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_UPDATE_TOKEN = "update_github_token"
         private const val KEY_WEB_CLIENT_ID = "google_web_client_id"
         private const val KEY_GOOGLE_EMAIL = "google_email"
         private const val KEY_GOOGLE_NAME = "google_name"

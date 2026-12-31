@@ -26,19 +26,21 @@ android {
         }
 
         // Default GitHub repository used by In-Place App Update checker (editable inside Settings).
-        buildConfigField("String", "DEFAULT_UPDATE_REPO", "\"\"")
+        buildConfigField("String", "DEFAULT_UPDATE_REPO", "\"sahu7522-a11y/EXOStream\"")
         // Optional OAuth 2.0 Web Client ID for native Credential Manager Google Sign-In.
         // Leave empty to use built-in WebView Google Sign-In out of the box.
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"\"")
     }
 
+    val releaseKeystorePath = System.getenv("KEYSTORE_FILE")
+        ?: project.findProperty("KEYSTORE_FILE") as String?
+    val releaseKeystoreFile = releaseKeystorePath?.let { File(it) }
+    val hasReleaseKeystore = releaseKeystoreFile != null && releaseKeystoreFile.exists()
+
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_FILE")
-                ?: project.findProperty("KEYSTORE_FILE") as String?
-            val keystoreFile = keystorePath?.let { File(it) }
-            if (keystoreFile != null && keystoreFile.exists()) {
-                storeFile = keystoreFile
+            if (hasReleaseKeystore) {
+                storeFile = releaseKeystoreFile
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                     ?: project.findProperty("KEYSTORE_PASSWORD") as String?
                 keyAlias = System.getenv("KEY_ALIAS")
@@ -53,9 +55,12 @@ android {
 
     buildTypes {
         debug {
-            // Keep identical applicationId so debug/release share package when using same key.
+            // Keep identical applicationId AND persistent signing key so debug/release update in-place.
             isDebuggable = true
             isMinifyEnabled = false
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = true

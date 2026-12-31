@@ -19,8 +19,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * In-place app update checker & APK installer using GitHub Releases + FileProvider.
+ * Supports both public and private GitHub repos (via optional read-only token).
  * Paired with consistent applicationId + persistent release keystore signing in CI,
- * users update seamlessly without ever uninstalling or losing Watch History / Google Sign-In.
+ * every update installs right on top of the existing app keeping Watch History,
+ * Offline Downloads, Settings, and Google Sign-In cookies intact.
  */
 class AppUpdateManager(private val context: Context) {
 
@@ -30,24 +32,39 @@ class AppUpdateManager(private val context: Context) {
         .followRedirects(true)
         .build()
 
-    suspend fun checkForUpdate(githubRepo: String): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(
+        githubRepo: String,
+        githubToken: String = ""
+    ): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
         val cleanRepo = githubRepo.trim().removePrefix("https://github.com/").trim('/')
         if (cleanRepo.isBlank() || !cleanRepo.contains('/')) {
             return@withContext Result.failure(
-                IllegalArgumentException("Enter your GitHub repository as owner/repo (e.g. username/EXOStream).")
+                IllegalArgumentException("Enter your GitHub repository as owner/repo (e.g. sahu7522-a11y/EXOStream).")
             )
         }
         runCatching {
             val url = "https://api.github.com/repos/$cleanRepo/releases/latest"
-            val request = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/vnd.github+json")
-                .build()
+            val token = githubToken.trim()
+            if (token.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
 
-            client.newCall(request).execute().use { response ->
+            client.newCall(reqBuilder.build()).execute().use { response ->
+                if (response.code == 404) {
+                    throw IllegalStateException(
+                        "Release nahi mili (HTTP 404). Agar repo private hai to Settings mein read-only GitHub token dalein ya repo public karein."
+                    )
+                }
+                if (response.code == 401 || response.code == 403) {
+                    throw IllegalStateException("GitHub token invalid ya expired hai (HTTP ${response.code}).")
+                }
                 if (!response.isSuccessful) {
                     throw IllegalStateException("GitHub API returned HTTP ${response.code}.")
                 }
+
                 val json = JSONObject(response.body?.string().orEmpty())
                 val tag = json.optString("tag_name", "").removePrefix("v").removePrefix("V")
                 val title = json.optString("name", "Release $tag")
@@ -59,15 +76,34 @@ class AppUpdateManager(private val context: Context) {
                 var apkSize = 0L
 
                 if (assets != null) {
+                    var fallbackApkUrl = ""
+                    var fallbackApkName = ""
+                    var fallbackApkSize = 0L
                     for (i in 0 until assets.length()) {
                         val asset = assets.getJSONObject(i)
                         val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", "")
+                        if (!name.endsWith(".apk", ignoreCase = true)) continue
+                        // Private repos require the API asset endpoint with Accept: application/octet-stream
+                        val candidateUrl = if (token.isNotBlank()) {
+                            asset.optString("url", asset.optString("browser_download_url", ""))
+                        } else {
+                            asset.optString("browser_download_url", "")
+                        }
+                        if (name.contains("release", ignoreCase = true)) {
+                            apkUrl = candidateUrl
                             apkName = name
                             apkSize = asset.optLong("size", 0L)
                             break
+                        } else if (fallbackApkUrl.isBlank()) {
+                            fallbackApkUrl = candidateUrl
+                            fallbackApkName = name
+                            fallbackApkSize = asset.optLong("size", 0L)
                         }
+                    }
+                    if (apkUrl.isBlank() && fallbackApkUrl.isNotBlank()) {
+                        apkUrl = fallbackApkUrl
+                        apkName = fallbackApkName
+                        apkSize = fallbackApkSize
                     }
                 }
 
@@ -89,6 +125,7 @@ class AppUpdateManager(private val context: Context) {
 
     suspend fun downloadApk(
         update: AppUpdateInfo,
+        githubToken: String = "",
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -96,8 +133,14 @@ class AppUpdateManager(private val context: Context) {
             updatesDir.listFiles()?.forEach { it.delete() }
             val outFile = File(updatesDir, update.apkFileName.ifBlank { "EXOStream-update.apk" })
 
-            val request = Request.Builder().url(update.apkDownloadUrl).build()
-            client.newCall(request).execute().use { response ->
+            val reqBuilder = Request.Builder().url(update.apkDownloadUrl)
+            val token = githubToken.trim()
+            if (token.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+                reqBuilder.header("Accept", "application/octet-stream")
+            }
+
+            client.newCall(reqBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IllegalStateException("APK download failed: HTTP ${response.code}")
                 }

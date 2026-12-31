@@ -57,6 +57,8 @@ fun SettingsScreen(
     autoPipEnabled: Boolean,
     adBlockEnabled: Boolean,
     updateRepo: String,
+    updateGithubToken: String,
+    autoCheckUpdates: Boolean,
     updateInfo: AppUpdateInfo?,
     updateChecking: Boolean,
     updateProgress: Float?,
@@ -70,11 +72,14 @@ fun SettingsScreen(
     onBackgroundAudioToggle: (Boolean) -> Unit,
     onAutoPipToggle: (Boolean) -> Unit,
     onAdBlockToggle: (Boolean) -> Unit,
+    onAutoCheckUpdatesToggle: (Boolean) -> Unit,
     onSaveUpdateRepo: (String) -> Unit,
+    onSaveUpdateToken: (String) -> Unit,
     onCheckForUpdate: (String) -> Unit,
     onInstallUpdate: (AppUpdateInfo) -> Unit
 ) {
     var repoField by remember(updateRepo) { mutableStateOf(updateRepo) }
+    var tokenField by remember(updateGithubToken) { mutableStateOf(updateGithubToken) }
     var clientIdField by remember(webClientId) { mutableStateOf(webClientId) }
 
     Column(
@@ -204,7 +209,14 @@ fun SettingsScreen(
                 color = ExoColors.TextSecondary,
                 fontSize = 11.sp
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
+            SettingsToggleRow(
+                title = "Auto-check updates on launch",
+                subtitle = "Naya update aate hi in-app popup dikhayein (uninstall nahi karna padega)",
+                checked = autoCheckUpdates,
+                onCheckedChange = onAutoCheckUpdatesToggle
+            )
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = repoField,
                 onValueChange = {
@@ -212,8 +224,27 @@ fun SettingsScreen(
                     onSaveUpdateRepo(it)
                 },
                 label = { Text("GitHub Repo (owner/repo)", fontSize = 11.sp) },
-                placeholder = { Text("yourname/EXOStream", fontSize = 12.sp) },
+                placeholder = { Text("sahu7522-a11y/EXOStream", fontSize = 12.sp) },
                 singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ExoColors.Cyan,
+                    unfocusedBorderColor = ExoColors.SurfaceBorder,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                )
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = tokenField,
+                onValueChange = {
+                    tokenField = it
+                    onSaveUpdateToken(it)
+                },
+                label = { Text("Optional GitHub Token (Private Repo ke liye)", fontSize = 11.sp) },
+                placeholder = { Text("github_pat_... (read-only)", fontSize = 12.sp) },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = ExoColors.Cyan,
