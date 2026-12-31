@@ -77,18 +77,21 @@ fun BigProgressBar(
             }
         }
 
+        val isSeekable = durationMs > 0L
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(32.dp)
                 .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(safeDuration) {
+                .pointerInput(safeDuration, isSeekable) {
+                    if (!isSeekable) return@pointerInput
                     detectTapGestures { offset ->
                         val f = (offset.x / barWidthPx).coerceIn(0f, 1f)
                         onSeekTo((f * safeDuration).toLong())
                     }
                 }
-                .pointerInput(safeDuration) {
+                .pointerInput(safeDuration, isSeekable) {
+                    if (!isSeekable) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isDragging = true

@@ -60,9 +60,10 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="www.youtube.com" />
-                <data android:scheme="https" android:host="m.youtube.com" />
-                <data android:scheme="https" android:host="youtu.be" />
+                <data android:scheme="https" />
+                <data android:host="www.youtube.com" />
+                <data android:host="m.youtube.com" />
+                <data android:host="youtu.be" />
             </intent-filter>
         </activity>
 
@@ -76,6 +77,13 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Foreground Keep-Alive Service for continuous YouTube/WebView background audio -->
+        <service
+            android:name=".playback.WebAudioKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- FileProvider for in-place APK updates and local sharing -->
         <provider

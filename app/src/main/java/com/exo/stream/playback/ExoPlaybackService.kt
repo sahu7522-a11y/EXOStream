@@ -12,6 +12,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -30,6 +31,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Foreground MediaSessionService powering continuous background audio and smooth PiP playback.
+ * Uses DefaultDataSource wrapping OkHttpDataSource so BOTH online streams (HTTP/HTTPS/HLS/DASH)
+ * AND downloaded offline local files (file:// / content://) play seamlessly!
  * Uses clean unmodified audio attributes (USAGE_MEDIA / AUDIO_CONTENT_TYPE_MOVIE, volume 1.0f)
  * with network WakeLock so audio stays crisp and uninterrupted when minimized or screen-off.
  */
@@ -49,8 +52,11 @@ class ExoPlaybackService : MediaSessionService() {
             .followRedirects(true)
             .build()
 
-        val dataSourceFactory = OkHttpDataSource.Factory(httpClient)
+        val okHttpFactory = OkHttpDataSource.Factory(httpClient)
             .setUserAgent("EXOStream/1.0 (Android; Media3)")
+
+        // Wrap in DefaultDataSource so offline file:// downloads play without HttpDataSourceException!
+        val dataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
 
         // Balanced buffer profile for fast start and uninterrupted screen-off streaming
         val loadControl = DefaultLoadControl.Builder()

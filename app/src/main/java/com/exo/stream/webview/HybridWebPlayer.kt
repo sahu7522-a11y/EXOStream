@@ -127,6 +127,7 @@ class HybridWebPlayerController(
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var userExplicitlyPaused: Boolean = false
     private var pipCssActive: Boolean = false
+    private var cleanCinemaActive: Boolean = false
 
     private val adDomains = setOf(
         "doubleclick.net",
@@ -250,6 +251,7 @@ class HybridWebPlayerController(
                         isWatchPage = checkIsWatchPage(u)
                     )
                     view?.evaluateJavascript(TELEMETRY_JS, null)
+                    applyCleanCssIfNeeded()
                 }
 
                 override fun shouldInterceptRequest(
@@ -382,24 +384,41 @@ class HybridWebPlayerController(
     }
 
     /**
-     * Toggles full-bleed CSS PiP mode inside the SAME live WebView so the video fills the entire
-     * floating PiP window with zero SurfaceView reparenting and ZERO black screen (even on MIUI/HyperOS).
+     * Toggles full-bleed ultra-clean cinema CSS inside the SAME live WebView (used for both
+     * rotated/landscape fullscreen and PiP). Removes Like, Dislike, Comment, Subscribe,
+     * Channel Logo, Watermarks, Endscreens, Related Videos, Top Bar, and Bottom Pivot Bar —
+     * leaving 100% pure video on #000000 with zero reparenting and zero black screen!
      */
     fun setPipCssMode(enabled: Boolean) {
         pipCssActive = enabled
-        val script = if (enabled) {
+        applyCleanCssIfNeeded()
+    }
+
+    fun setCleanCinemaMode(enabled: Boolean) {
+        if (cleanCinemaActive == enabled && !pipCssActive) return
+        cleanCinemaActive = enabled
+        applyCleanCssIfNeeded()
+    }
+
+    private fun applyCleanCssIfNeeded() {
+        val active = pipCssActive || cleanCinemaActive
+        val script = if (active) {
             """
             (function() {
-                var id = '__exo_pip_style';
+                var id = '__exo_clean_cinema_style';
                 var existing = document.getElementById(id);
                 if (!existing) {
                     var s = document.createElement('style');
                     s.id = id;
                     s.textContent = [
-                        'html, body { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; }',
-                        'ytm-mobile-topbar-renderer, header, #header-bar, ytm-pivot-bar-renderer, .mobile-topbar-header, .player-controls-content, ytm-item-section-renderer, ytm-single-column-watch-next-results-renderer > *:not(:first-child), #below, #secondary, #comments { opacity: 0 !important; pointer-events: none !important; }',
-                        'video { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain !important; background: #000 !important; z-index: 2147483647 !important; transform: none !important; margin: 0 !important; padding: 0 !important; }',
-                        '.html5-video-player, #movie_player, #player-container-id, .player-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483646 !important; background: #000 !important; }'
+                        'html, body, ytm-app, #app, #page-manager, ytm-watch, .page-container { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; transform: none !important; contain: none !important; filter: none !important; perspective: none !important; }',
+                        'ytm-mobile-topbar-renderer, header, #header-bar, ytm-pivot-bar-renderer, .mobile-topbar-header, ytm-topbar-logo-renderer, ytm-searchbox, .ytm-pivot-bar-renderer { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
+                        'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, .slim-video-information-content, .slim-video-metadata-header, ytm-slim-video-metadata-section-renderer, ytm-slim-video-metadata-header-renderer { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
+                        'ytm-slim-video-action-bar-renderer, .slim-video-action-bar-actions, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, toggle-button-view-model, ytm-toggle-button-renderer, ytm-slim-video-action-bar-renderer * { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
+                        'ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comment-section-renderer, ytm-engagement-panel-section-list-renderer, #comments, #below, #secondary, #related, ytm-item-section-renderer, ytm-single-column-watch-next-results-renderer, ytm-watch-next-secondary-results-renderer, .watch-below-the-player, ytm-video-description-header-renderer { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
+                        '.ytp-watermark, .branding-img, .iv-branding, .ytp-ce-element, .ytp-cards-button, .ytp-cards-teaser, .ytp-endscreen-content, .ytp-pause-overlay, .ytp-chrome-top, .ytp-title, .ytp-title-channel, .ytp-suggested-action, .ytp-fullscreen-grid, .ytm-paid-content-overlay-renderer, .ytm-endscreen-renderer, .ytm-player-endscreen, .player-controls-content, .player-controls-top, .player-controls-middle, .player-controls-bottom, ytm-custom-control, .ytp-bezel { display: none !important; opacity: 0 !important; pointer-events: none !important; }',
+                        '.html5-video-player, #movie_player, #player-container-id, .player-container, .html5-video-container, #player { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; z-index: 2147483646 !important; background: #000 !important; transform: none !important; contain: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; }',
+                        'video { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain !important; background: #000 !important; z-index: 2147483647 !important; transform: none !important; margin: 0 !important; padding: 0 !important; visibility: visible !important; opacity: 1 !important; }'
                     ].join('\n');
                     (document.head || document.documentElement).appendChild(s);
                 }
@@ -412,7 +431,7 @@ class HybridWebPlayerController(
         } else {
             """
             (function() {
-                var s = document.getElementById('__exo_pip_style');
+                var s = document.getElementById('__exo_clean_cinema_style');
                 if (s && s.parentNode) s.parentNode.removeChild(s);
             })();
             """.trimIndent()
@@ -490,6 +509,12 @@ class HybridWebPlayerController(
         customViewCallback = null
         _state.value = _state.value.copy(customFullscreenView = null)
         runCatching { cb?.onCustomViewHidden() }
+        webView.post {
+            webView.evaluateJavascript(
+                "(function(){try{if(document.fullscreenElement)document.exitFullscreen().catch(function(){});}catch(e){}})();",
+                null
+            )
+        }
     }
 
     private fun checkIsWatchPage(url: String): Boolean {

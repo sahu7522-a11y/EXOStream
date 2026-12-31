@@ -29,7 +29,7 @@ class GoogleAuthManager(
 ) {
     private val credentialManager = CredentialManager.create(context)
 
-    suspend fun signInWithCredentialManager(): AuthResult {
+    suspend fun signInWithCredentialManager(activityContext: Context): AuthResult {
         val clientId = preferences.webClientId.value.trim()
         if (clientId.isBlank()) {
             return AuthResult.UseWebViewFallback(
@@ -49,7 +49,7 @@ class GoogleAuthManager(
 
             val response = credentialManager.getCredential(
                 request = request,
-                context = context
+                context = activityContext
             )
             val credential = response.credential
             if (credential is CustomCredential &&

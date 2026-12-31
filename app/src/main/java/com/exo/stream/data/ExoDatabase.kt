@@ -137,6 +137,7 @@ class ExoDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
         refreshDownloadsSync()
     }
 
+    @Synchronized
     private fun refreshHistorySync() {
         val items = mutableListOf<WatchHistoryEntry>()
         readableDatabase.rawQuery(
@@ -164,6 +165,7 @@ class ExoDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
         _historyFlow.value = items
     }
 
+    @Synchronized
     private fun refreshDownloadsSync() {
         val items = mutableListOf<DownloadRecord>()
         readableDatabase.rawQuery(

@@ -277,10 +277,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        com.exo.stream.playback.WebAudioKeepAliveService.stop(this)
+    }
+
     override fun onPause() {
         super.onPause()
         if (app.preferences.backgroundAudioEnabled.value) {
             webController.keepAliveInBackground()
+            if (isWebPipTarget() && webController.state.value.isVideoPlaying) {
+                com.exo.stream.playback.WebAudioKeepAliveService.start(
+                    this,
+                    webController.state.value.videoTitle.ifBlank { webController.state.value.pageTitle }
+                )
+            }
         }
     }
 
@@ -316,6 +327,14 @@ class MainActivity : ComponentActivity() {
         // playback must continue seamlessly in PiP and background audio mode!
         if (app.preferences.backgroundAudioEnabled.value) {
             webController.keepAliveInBackground()
+            if (webController.state.value.isVideoPlaying &&
+                app.playbackController.state.value.isPlaying.not()
+            ) {
+                com.exo.stream.playback.WebAudioKeepAliveService.start(
+                    this,
+                    webController.state.value.videoTitle.ifBlank { webController.state.value.pageTitle }
+                )
+            }
         }
         app.playbackController.saveHistoryNow()
     }
@@ -524,18 +543,31 @@ class MainActivity : ComponentActivity() {
             updatePipParams()
         }
 
-        // Auto-rotate to landscape & hide system bars when YouTube HTML5 fullscreen opens
+        // Detect physical phone rotation to landscape automatically
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        val isPhoneLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val isWebCleanLandscape = activeTab == AppTab.WEB &&
+            isPhoneLandscape &&
+            (webState.isWatchPage || webState.isVideoPlaying) &&
+            playerDisplayMode != PlayerDisplayMode.EXPANDED
+
+        // Auto-rotate to landscape & strip Like/Comment/Subscribe/Channel Logo whenever rotated or fullscreen
         var webFsManualPortrait by remember { mutableStateOf(false) }
         var webFsControlsVisible by remember { mutableStateOf(true) }
         var webFsShowZoomHud by remember { mutableStateOf(false) }
-        LaunchedEffect(webState.customFullscreenView, inPip, webFsManualPortrait) {
+        LaunchedEffect(webState.customFullscreenView, isWebCleanLandscape, inPip, webFsManualPortrait) {
             val fsActive = webState.customFullscreenView != null
+            val cleanCinema = fsActive || isWebCleanLandscape || (inPip && isWebPipTarget())
+            webController.setCleanCinemaMode(cleanCinema)
             if (fsActive && !inPip) {
                 webFsControlsVisible = true
                 setLandscapeMode(!webFsManualPortrait)
                 WindowCompat.getInsetsController(window, window.decorView)
                     .hide(WindowInsetsCompat.Type.systemBars())
-            } else if (!fsActive && !isLandscapeFullscreen && !inPip) {
+            } else if (isWebCleanLandscape && !inPip) {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .hide(WindowInsetsCompat.Type.systemBars())
+            } else if (!fsActive && !isLandscapeFullscreen && !inPip && !isPhoneLandscape) {
                 webFsManualPortrait = false
                 webFsShowZoomHud = false
                 setLandscapeMode(false)
@@ -543,12 +575,12 @@ class MainActivity : ComponentActivity() {
         }
 
         // Attach visualizer engine when Black-Screen Audio Mode is active
-        LaunchedEffect(showBlackScreenAudio, playbackState.isPlaying, playbackState.audioSessionId, webState.isVideoPlaying) {
+        LaunchedEffect(showBlackScreenAudio, playbackState.isPlaying, playbackState.audioSessionId, webState.isVideoPlaying, playerDisplayMode) {
             if (showBlackScreenAudio) {
-                val isPlaying = if (playerDisplayMode != PlayerDisplayMode.HIDDEN) {
-                    playbackState.isPlaying
-                } else webState.isVideoPlaying
-                app.visualizerEngine.attach(playbackState.audioSessionId, isPlaying)
+                val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
+                val isPlaying = if (usingExo) playbackState.isPlaying else webState.isVideoPlaying
+                val sessionId = if (usingExo) playbackState.audioSessionId else -1
+                app.visualizerEngine.attach(sessionId, isPlaying)
             } else {
                 app.visualizerEngine.release()
             }
@@ -659,10 +691,14 @@ class MainActivity : ComponentActivity() {
 
         // ─── 1. MAIN APP SHELL (STAYS MOUNTED IN PiP — ZERO REPARENTING, ZERO BLACK SCREEN!) ───
         val isWebCustomFullscreen = webState.customFullscreenView != null
+        val isExoCleanLandscape = isPhoneLandscape &&
+            playerDisplayMode == PlayerDisplayMode.EXPANDED &&
+            playbackState.currentItem != null
         val hideChrome = inPip ||
             playerDisplayMode == PlayerDisplayMode.EXPANDED ||
             isLandscapeFullscreen ||
-            isWebCustomFullscreen
+            isWebCustomFullscreen ||
+            isWebCleanLandscape
         val hideTopBar = hideChrome || (activeTab == AppTab.WEB && webState.isWatchPage)
 
         Box(
@@ -759,7 +795,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (inPip) Modifier else Modifier.padding(innerPadding))
+                        .then(if (inPip || isWebCleanLandscape) Modifier else Modifier.padding(innerPadding))
                 ) {
                     when (activeTab) {
                         AppTab.HOME -> HomeScreen(
@@ -783,6 +819,7 @@ class MainActivity : ComponentActivity() {
                             controller = webController,
                             webState = webState,
                             inPipMode = inPip,
+                            isCleanLandscape = isWebCleanLandscape,
                             onEnterPip = { enterPipModeNow() },
                             onEnterFullscreen = { webController.triggerPageFullscreen() },
                             onOpenBlackScreenAudio = { enterBlackScreenAudio() },
@@ -850,7 +887,7 @@ class MainActivity : ComponentActivity() {
                             updateMessage = updateMessage,
                             onGoogleSignInClick = {
                                 scope.launch {
-                                    when (val res = app.googleAuthManager.signInWithCredentialManager()) {
+                                    when (val res = app.googleAuthManager.signInWithCredentialManager(this@MainActivity)) {
                                         is AuthResult.Success -> showToast("Signed in as ${res.profile.displayName}")
                                         is AuthResult.UseWebViewFallback -> {
                                             showToast(res.reason)
@@ -938,16 +975,17 @@ class MainActivity : ComponentActivity() {
 
             // ─── 3. EXPANDED FULLSCREEN EXOPLAYER OVERLAY (direct conditional = zero dual-PlayerView race!) ───
             if (playerDisplayMode == PlayerDisplayMode.EXPANDED && playbackState.currentItem != null) {
+                val exoLandscape = isLandscapeFullscreen || isExoCleanLandscape
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (isLandscapeFullscreen || inPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+                        .then(if (exoLandscape || inPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
                 ) {
                     FullscreenPlayer(
                         playbackState = playbackState,
                         selectedQuality = selectedQuality,
                         dataSaverEnabled = dataSaverEnabled,
-                        isFullscreenLandscape = isLandscapeFullscreen,
+                        isFullscreenLandscape = exoLandscape,
                         inPipMode = inPip,
                         videoSurface = { exoSurfaceContent() },
                         onMinimize = {

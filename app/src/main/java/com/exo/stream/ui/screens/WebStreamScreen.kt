@@ -60,6 +60,7 @@ fun WebStreamScreen(
     controller: HybridWebPlayerController,
     webState: WebPlaybackState,
     inPipMode: Boolean,
+    isCleanLandscape: Boolean = false,
     onEnterPip: () -> Unit,
     onEnterFullscreen: () -> Unit,
     onOpenBlackScreenAudio: () -> Unit,
@@ -67,13 +68,14 @@ fun WebStreamScreen(
     onCopyLink: (url: String) -> Unit
 ) {
     var showZoomHud by remember { mutableStateOf(false) }
+    val hideControls = inPipMode || isCleanLandscape
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (!inPipMode && webState.isLoading && webState.progress in 1..99) {
+        if (!hideControls && webState.isLoading && webState.progress in 1..99) {
             LinearProgressIndicator(
                 progress = { webState.progress / 100f },
                 modifier = Modifier
@@ -84,7 +86,7 @@ fun WebStreamScreen(
             )
         }
 
-        // SAME live WebView stays mounted in normal AND PiP mode — zero reparenting, zero black screen!
+        // SAME live WebView stays mounted in normal, rotated cinema AND PiP mode — zero reparenting, zero black screen!
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -120,10 +122,34 @@ fun WebStreamScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+
+            // Ultra-minimal floating control bar in rotated clean cinema mode (zero Like/Comment/Subscribe/Channel Logo!)
+            if (isCleanLandscape && !inPipMode) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
+                    WebControlPill(
+                        if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        if (webState.isVideoPlaying) "Pause" else "Play",
+                        ExoColors.Accent
+                    ) { controller.togglePlayPause() }
+                    WebControlPill(Icons.Default.Forward10, "+10s", ExoColors.Cyan) { controller.seekBySeconds(10) }
+                    WebControlPill(Icons.Default.ZoomIn, "8×", ExoColors.Cyan) { showZoomHud = !showZoomHud }
+                    WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
+                }
+            }
         }
 
-        // Hide all control chrome cleanly in PiP mode
-        if (!inPipMode) {
+        // Hide all control chrome cleanly in PiP & rotated clean cinema mode
+        if (!hideControls) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

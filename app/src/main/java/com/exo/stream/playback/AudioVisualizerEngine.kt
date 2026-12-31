@@ -25,6 +25,7 @@ import kotlin.math.sin
 class AudioVisualizerEngine(private val context: Context) {
 
     private val barCount = 36
+    private val smoothedBars = FloatArray(barCount) { 0.08f }
     private val _levels = MutableStateFlow(List(barCount) { 0.08f })
     val levels: StateFlow<List<Float>> = _levels.asStateFlow()
 
@@ -74,7 +75,9 @@ class AudioVisualizerEngine(private val context: Context) {
                                     val im = fft.getOrElse(binIndex * 2 + 1) { 0 }.toFloat()
                                     val mag = hypot(re.toDouble(), im.toDouble()).toFloat()
                                     val normalized = (mag / 64f).coerceIn(0.06f, 1.0f)
-                                    bars[i] = _levels.value[i] * 0.45f + normalized * 0.55f
+                                    val smoothed = smoothedBars[i] * 0.45f + normalized * 0.55f
+                                    smoothedBars[i] = smoothed
+                                    bars[i] = smoothed
                                 }
                                 _levels.value = bars
                             }

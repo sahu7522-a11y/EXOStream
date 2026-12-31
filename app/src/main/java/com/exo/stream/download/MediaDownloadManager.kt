@@ -19,7 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -29,8 +31,11 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Real resumable HTTP offline downloader for direct playable media URLs (MP4/WebM/M4V/MKV/MP3).
- * Uses app-scoped external files directory so zero broad storage permissions are needed.
- * Supports pause, resume (HTTP Range header), cancel, delete, live progress, and offline ExoPlayer playback.
+ * Fixes:
+ * - Cancels open OkHttp Call immediately on pause/delete so sockets close right away.
+ * - Checks coroutine `ensureActive()` inside the read loop.
+ * - Treats HTTP 416 Range Not Satisfiable as COMPLETED instead of FAILED.
+ * - Handles non-range HTTP 200 overwrites cleanly.
  */
 class MediaDownloadManager(
     private val context: Context,
@@ -38,6 +43,7 @@ class MediaDownloadManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeCalls = ConcurrentHashMap<String, Call>()
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -92,6 +98,7 @@ class MediaDownloadManager(
     }
 
     fun pauseDownload(id: String) {
+        activeCalls.remove(id)?.cancel()
         activeJobs.remove(id)?.cancel()
         scope.launch {
             val current = database.downloadsFlow.value.firstOrNull { it.id == id } ?: return@launch
@@ -108,6 +115,7 @@ class MediaDownloadManager(
     }
 
     fun deleteDownload(record: DownloadRecord) {
+        activeCalls.remove(record.id)?.cancel()
         activeJobs.remove(record.id)?.cancel()
         scope.launch {
             runCatching { File(record.localPath).delete() }
@@ -137,7 +145,8 @@ class MediaDownloadManager(
         thumbnailUrl: String,
         destFile: File
     ) {
-        activeJobs[id]?.cancel()
+        activeCalls.remove(id)?.cancel()
+        activeJobs.remove(id)?.cancel()
         val job = scope.launch {
             val existingBytes = if (destFile.exists()) destFile.length() else 0L
             database.upsertDownload(
@@ -160,7 +169,30 @@ class MediaDownloadManager(
                     requestBuilder.header("Range", "bytes=$existingBytes-")
                 }
 
-                client.newCall(requestBuilder.build()).execute().use { response ->
+                val call = client.newCall(requestBuilder.build())
+                activeCalls[id] = call
+
+                call.execute().use { response ->
+                    // HTTP 416 means our local file already matches or exceeds the full remote file size
+                    if (response.code == 416 && existingBytes > 0L) {
+                        database.upsertDownload(
+                            DownloadRecord(
+                                id = id,
+                                title = title,
+                                channel = channel,
+                                sourceUrl = sourceUrl,
+                                thumbnailUrl = thumbnailUrl,
+                                localPath = destFile.absolutePath,
+                                downloadedBytes = existingBytes,
+                                totalBytes = existingBytes,
+                                status = DownloadStatus.COMPLETED,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        showProgressNotification(id, title, existingBytes, existingBytes, true)
+                        return@use
+                    }
+
                     if (!response.isSuccessful && response.code != 206) {
                         throw IllegalStateException("HTTP ${response.code}: ${response.message}")
                     }
@@ -179,6 +211,7 @@ class MediaDownloadManager(
                         FileOutputStream(destFile, append).use { output ->
                             val buffer = ByteArray(16 * 1024)
                             while (true) {
+                                ensureActive()
                                 val read = input.read(buffer)
                                 if (read == -1) break
                                 output.write(buffer, 0, read)
@@ -228,23 +261,28 @@ class MediaDownloadManager(
             } catch (_: CancellationException) {
                 // Handled by pause/delete
             } catch (e: Exception) {
-                database.upsertDownload(
-                    DownloadRecord(
-                        id = id,
-                        title = title,
-                        channel = channel,
-                        sourceUrl = sourceUrl,
-                        thumbnailUrl = thumbnailUrl,
-                        localPath = destFile.absolutePath,
-                        downloadedBytes = destFile.takeIf { it.exists() }?.length() ?: 0L,
-                        totalBytes = 0L,
-                        status = DownloadStatus.FAILED,
-                        errorMessage = e.message ?: "Download failed",
-                        updatedAt = System.currentTimeMillis()
+                if (activeCalls[id]?.isCanceled() == true) {
+                    // User paused/cancelled intentionally
+                } else {
+                    database.upsertDownload(
+                        DownloadRecord(
+                            id = id,
+                            title = title,
+                            channel = channel,
+                            sourceUrl = sourceUrl,
+                            thumbnailUrl = thumbnailUrl,
+                            localPath = destFile.absolutePath,
+                            downloadedBytes = destFile.takeIf { it.exists() }?.length() ?: 0L,
+                            totalBytes = 0L,
+                            status = DownloadStatus.FAILED,
+                            errorMessage = e.message ?: "Download failed",
+                            updatedAt = System.currentTimeMillis()
+                        )
                     )
-                )
-                notificationManager.cancel(id.hashCode())
+                    notificationManager.cancel(id.hashCode())
+                }
             } finally {
+                activeCalls.remove(id)
                 activeJobs.remove(id)
             }
         }
