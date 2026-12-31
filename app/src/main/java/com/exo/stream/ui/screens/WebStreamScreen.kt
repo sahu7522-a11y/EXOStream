@@ -18,11 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -31,10 +32,15 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,17 +59,21 @@ import com.exo.stream.webview.WebPlaybackState
 fun WebStreamScreen(
     controller: HybridWebPlayerController,
     webState: WebPlaybackState,
+    inPipMode: Boolean,
     onEnterPip: () -> Unit,
+    onEnterFullscreen: () -> Unit,
     onOpenBlackScreenAudio: () -> Unit,
     onShare: (title: String, url: String) -> Unit,
     onCopyLink: (url: String) -> Unit
 ) {
+    var showZoomHud by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ExoColors.Background)
+            .background(Color.Black)
     ) {
-        if (webState.isLoading && webState.progress in 1..99) {
+        if (!inPipMode && webState.isLoading && webState.progress in 1..99) {
             LinearProgressIndicator(
                 progress = { webState.progress / 100f },
                 modifier = Modifier
@@ -74,7 +84,7 @@ fun WebStreamScreen(
             )
         }
 
-        // 8x pinch-zoomable WebView stage
+        // SAME live WebView stays mounted in normal AND PiP mode — zero reparenting, zero black screen!
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -83,9 +93,11 @@ fun WebStreamScreen(
         ) {
             ZoomableVideoContainer(
                 modifier = Modifier.fillMaxSize(),
-                enabled = true,
+                enabled = !inPipMode,
                 maxScale = 8f,
-                resetKey = webState.currentUrl
+                resetKey = if (inPipMode) "pip" else webState.currentUrl,
+                showZoomHud = showZoomHud && !inPipMode,
+                onZoomHudDismiss = { showZoomHud = false }
             ) {
                 AndroidView(
                     factory = {
@@ -110,40 +122,44 @@ fun WebStreamScreen(
             }
         }
 
-        // Compact Hybrid Control Bar (Prev, -10s, Play/Pause, +10s, Next, PiP, Audio, Share, Copy, Login)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ExoColors.Surface)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            WebControlPill(Icons.Default.ArrowBack, "Back", Color.White) { controller.goBack() }
-            WebControlPill(Icons.Default.SkipPrevious, "Prev", Color.White) { controller.skipPrev() }
-            WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
-            WebControlPill(
-                if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (webState.isVideoPlaying) "Pause" else "Play",
-                ExoColors.Accent
-            ) { controller.togglePlayPause() }
-            WebControlPill(Icons.Default.Forward10, "+10s", ExoColors.Cyan) { controller.seekBySeconds(10) }
-            WebControlPill(Icons.Default.SkipNext, "Next", Color.White) { controller.skipNext() }
-            WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
-            WebControlPill(Icons.Default.Bedtime, "Audio", ExoColors.Cyan, onOpenBlackScreenAudio)
-            WebControlPill(Icons.Default.Share, "Share", Color.White) {
-                onShare(webState.videoTitle.ifBlank { webState.pageTitle }, webState.currentUrl)
+        // Hide all control chrome cleanly in PiP mode
+        if (!inPipMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ExoColors.Surface)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WebControlPill(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { controller.goBack() }
+                WebControlPill(Icons.Default.SkipPrevious, "Prev", Color.White) { controller.skipPrev() }
+                WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
+                WebControlPill(
+                    if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (webState.isVideoPlaying) "Pause" else "Play",
+                    ExoColors.Accent
+                ) { controller.togglePlayPause() }
+                WebControlPill(Icons.Default.Forward10, "+10s", ExoColors.Cyan) { controller.seekBySeconds(10) }
+                WebControlPill(Icons.Default.SkipNext, "Next", Color.White) { controller.skipNext() }
+                WebControlPill(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
+                WebControlPill(Icons.Default.Fullscreen, "Full", Color.White, onEnterFullscreen)
+                WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
+                WebControlPill(Icons.Default.Bedtime, "Audio", ExoColors.Cyan, onOpenBlackScreenAudio)
+                WebControlPill(Icons.Default.Share, "Share", Color.White) {
+                    onShare(webState.videoTitle.ifBlank { webState.pageTitle }, webState.currentUrl)
+                }
+                WebControlPill(Icons.Default.ContentCopy, "Copy", Color.White) {
+                    onCopyLink(webState.currentUrl)
+                }
+                WebControlPill(
+                    Icons.AutoMirrored.Filled.Login,
+                    if (webState.isSignedIn) "Account" else "Sign In",
+                    if (webState.isSignedIn) ExoColors.Green else ExoColors.Gold
+                ) { controller.openGoogleSignIn() }
+                WebControlPill(Icons.Default.Refresh, "Reload", Color.White) { controller.reload() }
             }
-            WebControlPill(Icons.Default.ContentCopy, "Copy", Color.White) {
-                onCopyLink(webState.currentUrl)
-            }
-            WebControlPill(
-                Icons.Default.Login,
-                if (webState.isSignedIn) "Account" else "Sign In",
-                if (webState.isSignedIn) ExoColors.Green else ExoColors.Gold
-            ) { controller.openGoogleSignIn() }
-            WebControlPill(Icons.Default.Refresh, "Reload", Color.White) { controller.reload() }
         }
     }
 }

@@ -3,9 +3,11 @@ package com.exo.stream.webview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,13 +30,17 @@ data class WebPlaybackState(
     val isVideoPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val videoWidth: Int = 16,
+    val videoHeight: Int = 9,
     val customFullscreenView: View? = null,
-    val isSignedIn: Boolean = false
+    val isSignedIn: Boolean = false,
+    val isWatchPage: Boolean = false,
+    val volume: Float = 1.0f
 )
 
 /**
- * Custom WebView subclass that keeps audio/video playback running when the app is minimized
- * or the screen is turned off whenever background audio mode is enabled.
+ * Custom WebView subclass that keeps audio/video playback running when the app is minimized,
+ * in PiP, or when the screen is turned off (whenever background audio mode is enabled).
  */
 class ExoBackgroundWebView(context: Context) : WebView(context) {
     @Volatile
@@ -47,19 +53,44 @@ class ExoBackgroundWebView(context: Context) : WebView(context) {
             super.onWindowVisibilityChanged(visibility)
         }
     }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        if (keepPlayingInBackground && (visibility == View.GONE || visibility == View.INVISIBLE)) {
+            super.onVisibilityChanged(changedView, View.VISIBLE)
+        } else {
+            super.onVisibilityChanged(changedView, visibility)
+        }
+    }
 }
 
 /**
  * JavaScript bridge invoked periodically from injected telemetry script inside WebView
- * to sync playback status, Watch History resume positions, and auto-hide scroll state.
+ * to sync playback status, exact video dimensions (for PiP aspect ratio), Watch History
+ * resume positions, and auto-hide scroll state.
  */
 class ExoJsBridge(
-    private val onVideoUpdate: (url: String, title: String, positionSec: Double, durationSec: Double, playing: Boolean) -> Unit,
+    private val onVideoUpdate: (
+        url: String,
+        title: String,
+        positionSec: Double,
+        durationSec: Double,
+        playing: Boolean,
+        videoWidth: Int,
+        videoHeight: Int
+    ) -> Unit,
     private val onScrollDelta: (deltaY: Float) -> Unit
 ) {
     @JavascriptInterface
-    fun postVideoState(url: String, title: String, positionSec: Double, durationSec: Double, playing: Boolean) {
-        onVideoUpdate(url, title, positionSec, durationSec, playing)
+    fun postVideoState(
+        url: String,
+        title: String,
+        positionSec: Double,
+        durationSec: Double,
+        playing: Boolean,
+        videoWidth: Int,
+        videoHeight: Int
+    ) {
+        onVideoUpdate(url, title, positionSec, durationSec, playing, videoWidth, videoHeight)
     }
 
     @JavascriptInterface
@@ -69,8 +100,15 @@ class ExoJsBridge(
 }
 
 /**
- * Controller encapsulating the single reusable Hybrid WebView instance, preserving Google Sign-In
- * cookies, smooth video playback, -10s/+10s seek, Prev/Next, Share/Copy URL, and PiP compatibility.
+ * Controller encapsulating the single reusable Hybrid WebView instance.
+ *
+ * Key PiP & Fullscreen fixes:
+ * - Zero SurfaceView reparenting during PiP: [setPipCssMode] pins the active `<video>`
+ *   full-bleed inside the exact same live hardware-accelerated WebView (eliminates black PiP
+ *   window on MIUI / HyperOS / Android 12-15).
+ * - Reports real videoWidth/videoHeight for exact PiP Rational aspect ratio (16:9 or 9:16 Shorts).
+ * - Disables competing native viewport pinch-zoom so GPU ZoomableVideoContainer handles 1x-8x smoothly.
+ * - Survives YouTube SPA navigations and protects against renderer OOM crashes.
  */
 class HybridWebPlayerController(
     context: Context,
@@ -87,6 +125,8 @@ class HybridWebPlayerController(
     private var pendingResumeSec: Double = 0.0
     private var lastScrollY: Float = 0f
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var userExplicitlyPaused: Boolean = false
+    private var pipCssActive: Boolean = false
 
     private val adDomains = setOf(
         "doubleclick.net",
@@ -104,14 +144,19 @@ class HybridWebPlayerController(
     private fun createConfiguredWebView(): ExoBackgroundWebView {
         return ExoBackgroundWebView(appContext).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 loadWithOverviewMode = true
                 useWideViewPort = true
-                setSupportZoom(true)
+                // Disable competing native viewport pinch so our smooth 1x-8x GPU zoom works cleanly
+                setSupportZoom(false)
                 builtInZoomControls = false
                 displayZoomControls = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -129,20 +174,28 @@ class HybridWebPlayerController(
 
             addJavascriptInterface(
                 ExoJsBridge(
-                    onVideoUpdate = { url, title, posSec, durSec, playing ->
+                    onVideoUpdate = { url, title, posSec, durSec, playing, vw, vh ->
                         post {
                             val cleanTitle = title.replace(" - YouTube", "").trim()
                             val posMs = (posSec * 1000.0).toLong().coerceAtLeast(0L)
                             val durMs = (durSec * 1000.0).toLong().coerceAtLeast(0L)
+                            val watchUrl = url.ifBlank { _state.value.currentUrl }
+                            val isWatch = checkIsWatchPage(watchUrl)
+                            val safeW = if (vw > 0) vw else _state.value.videoWidth
+                            val safeH = if (vh > 0) vh else _state.value.videoHeight
+
                             _state.value = _state.value.copy(
-                                currentUrl = url.ifBlank { _state.value.currentUrl },
+                                currentUrl = watchUrl,
                                 videoTitle = cleanTitle.ifBlank { _state.value.pageTitle },
                                 isVideoPlaying = playing,
                                 positionMs = posMs,
-                                durationMs = durMs
+                                durationMs = durMs,
+                                videoWidth = safeW,
+                                videoHeight = safeH,
+                                isWatchPage = isWatch
                             )
-                            if (durMs > 0L && (url.contains("watch") || posMs >= 3_000L)) {
-                                onHistoryTick(url, cleanTitle.ifBlank { "Web Video" }, posMs, durMs)
+                            if (durMs > 0L && (isWatch || posMs >= 3_000L)) {
+                                onHistoryTick(watchUrl, cleanTitle.ifBlank { "Web Video" }, posMs, durMs)
                             }
                             if (pendingResumeSec > 3.0 && durSec > 0.0 && posSec < 2.0) {
                                 val target = pendingResumeSec
@@ -156,6 +209,7 @@ class HybridWebPlayerController(
                     },
                     onScrollDelta = { scrollY ->
                         post {
+                            if (pipCssActive) return@post
                             val delta = scrollY - lastScrollY
                             if (kotlin.math.abs(delta) > 18f) {
                                 onScrollDirection(delta > 0f && scrollY > 40f)
@@ -169,11 +223,13 @@ class HybridWebPlayerController(
 
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    val u = url ?: _state.value.currentUrl
                     _state.value = _state.value.copy(
-                        currentUrl = url ?: _state.value.currentUrl,
+                        currentUrl = u,
                         isLoading = true,
                         canGoBack = view?.canGoBack() ?: false,
-                        canGoForward = view?.canGoForward() ?: false
+                        canGoForward = view?.canGoForward() ?: false,
+                        isWatchPage = checkIsWatchPage(u)
                     )
                 }
 
@@ -183,13 +239,15 @@ class HybridWebPlayerController(
                     if (signedIn && !_state.value.isSignedIn) {
                         onGoogleLoginDetected()
                     }
+                    val u = url ?: _state.value.currentUrl
                     _state.value = _state.value.copy(
-                        currentUrl = url ?: _state.value.currentUrl,
+                        currentUrl = u,
                         pageTitle = view?.title.orEmpty().replace(" - YouTube", "").ifBlank { "YouTube" },
                         isLoading = false,
                         canGoBack = view?.canGoBack() ?: false,
                         canGoForward = view?.canGoForward() ?: false,
-                        isSignedIn = signedIn
+                        isSignedIn = signedIn,
+                        isWatchPage = checkIsWatchPage(u)
                     )
                     view?.evaluateJavascript(TELEMETRY_JS, null)
                 }
@@ -206,11 +264,26 @@ class HybridWebPlayerController(
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    // Gracefully recover from low-memory WebView renderer kills instead of crashing app
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val lastUrl = _state.value.currentUrl.ifBlank { "https://m.youtube.com/" }
+                        post { runCatching { view?.loadUrl(lastUrl) } }
+                    }
+                    return true
+                }
             }
 
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     _state.value = _state.value.copy(progress = newProgress)
+                    if (newProgress >= 45) {
+                        view?.evaluateJavascript(TELEMETRY_JS, null)
+                    }
                 }
 
                 override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -237,6 +310,7 @@ class HybridWebPlayerController(
 
     fun loadUrl(url: String, resumePositionMs: Long = 0L) {
         pendingResumeSec = if (resumePositionMs >= 3_000L) resumePositionMs / 1000.0 else 0.0
+        userExplicitlyPaused = false
         webView.loadUrl(url)
     }
 
@@ -264,7 +338,98 @@ class HybridWebPlayerController(
             """
             (function() {
                 var v = document.querySelector('video');
-                if (v) { if (v.paused) v.play(); else v.pause(); }
+                if (v) {
+                    if (v.paused) {
+                        window.__exoUserPaused = false;
+                        v.play();
+                    } else {
+                        window.__exoUserPaused = true;
+                        v.pause();
+                    }
+                }
+            })();
+            """.trimIndent(),
+            null
+        )
+        userExplicitlyPaused = !userExplicitlyPaused
+    }
+
+    fun ensurePlayingForPip() {
+        webView.onResume()
+        webView.resumeTimers()
+        if (!userExplicitlyPaused) {
+            webView.evaluateJavascript(
+                "(function(){var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.play().catch(function(){});}})();",
+                null
+            )
+        }
+    }
+
+    fun keepAliveInBackground() {
+        if (webView.keepPlayingInBackground) {
+            webView.onResume()
+            webView.resumeTimers()
+        }
+    }
+
+    fun setVideoVolume(volume: Float) {
+        val clean = volume.coerceIn(0f, 1f)
+        _state.value = _state.value.copy(volume = clean)
+        webView.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=$clean;}})();",
+            null
+        )
+    }
+
+    /**
+     * Toggles full-bleed CSS PiP mode inside the SAME live WebView so the video fills the entire
+     * floating PiP window with zero SurfaceView reparenting and ZERO black screen (even on MIUI/HyperOS).
+     */
+    fun setPipCssMode(enabled: Boolean) {
+        pipCssActive = enabled
+        val script = if (enabled) {
+            """
+            (function() {
+                var id = '__exo_pip_style';
+                var existing = document.getElementById(id);
+                if (!existing) {
+                    var s = document.createElement('style');
+                    s.id = id;
+                    s.textContent = [
+                        'html, body { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; }',
+                        'ytm-mobile-topbar-renderer, header, #header-bar, ytm-pivot-bar-renderer, .mobile-topbar-header, .player-controls-content, ytm-item-section-renderer, ytm-single-column-watch-next-results-renderer > *:not(:first-child), #below, #secondary, #comments { opacity: 0 !important; pointer-events: none !important; }',
+                        'video { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain !important; background: #000 !important; z-index: 2147483647 !important; transform: none !important; margin: 0 !important; padding: 0 !important; }',
+                        '.html5-video-player, #movie_player, #player-container-id, .player-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483646 !important; background: #000 !important; }'
+                    ].join('\n');
+                    (document.head || document.documentElement).appendChild(s);
+                }
+                var v = document.querySelector('video');
+                if (v && v.paused && !v.ended && !window.__exoUserPaused) {
+                    v.play().catch(function(){});
+                }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function() {
+                var s = document.getElementById('__exo_pip_style');
+                if (s && s.parentNode) s.parentNode.removeChild(s);
+            })();
+            """.trimIndent()
+        }
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
+
+    /**
+     * Triggers full-screen theater/video mode cleanly inside the SAME WebView DOM
+     * (reliable landscape fullscreen with our 8x zoom HUD).
+     */
+    fun triggerPageFullscreen() {
+        webView.evaluateJavascript(
+            """
+            (function() {
+                var btn = document.querySelector('.fullscreen-icon, button[aria-label*="Full screen" i], .ytp-fullscreen-button');
+                if (btn) btn.click();
             })();
             """.trimIndent(),
             null
@@ -321,9 +486,15 @@ class HybridWebPlayerController(
     }
 
     fun exitFullscreenCustomView() {
-        customViewCallback?.onCustomViewHidden()
+        val cb = customViewCallback
         customViewCallback = null
         _state.value = _state.value.copy(customFullscreenView = null)
+        runCatching { cb?.onCustomViewHidden() }
+    }
+
+    private fun checkIsWatchPage(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("/watch") || lower.contains("/shorts/") || lower.contains("/live/")
     }
 
     private fun checkAuthCookies(): Boolean {
@@ -348,12 +519,17 @@ class HybridWebPlayerController(
             (function() {
                 if (window.__exoInjected) return;
                 window.__exoInjected = true;
+                window.__exoUserPaused = false;
 
-                // Keep video audio alive on visibility changes inside mobile browsers
+                // Keep video audio alive on visibility changes inside mobile browsers & MIUI/HyperOS
                 try {
                     Object.defineProperty(document, 'hidden', { get: function() { return false; } });
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; } });
+                    Object.defineProperty(document, 'webkitHidden', { get: function() { return false; } });
+                    Object.defineProperty(document, 'webkitVisibilityState', { get: function() { return 'visible'; } });
                     document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                    document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                    window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch(e) {}
 
                 // Scroll listener for auto-hiding search bar
@@ -361,7 +537,7 @@ class HybridWebPlayerController(
                     try { window.ExoBridge.postScroll(window.scrollY || 0); } catch(e) {}
                 }, { passive: true });
 
-                // Video telemetry loop for Watch History, Resume, Share & PiP state
+                // Video telemetry loop (600ms) for Watch History, Resume, Share, exact PiP aspect ratio & play state
                 setInterval(function() {
                     try {
                         var v = document.querySelector('video');
@@ -372,11 +548,13 @@ class HybridWebPlayerController(
                                 document.title || '',
                                 v.currentTime || 0,
                                 isFinite(v.duration) ? v.duration : 0,
-                                playing
+                                playing,
+                                v.videoWidth || 0,
+                                v.videoHeight || 0
                             );
                         }
                     } catch(e) {}
-                }, 1200);
+                }, 600);
             })();
         """.trimIndent()
     }

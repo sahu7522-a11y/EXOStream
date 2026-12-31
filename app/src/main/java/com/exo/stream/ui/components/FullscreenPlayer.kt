@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +85,7 @@ fun FullscreenPlayer(
     selectedQuality: VideoQuality,
     dataSaverEnabled: Boolean,
     isFullscreenLandscape: Boolean,
+    inPipMode: Boolean = false,
     videoSurface: @Composable () -> Unit,
     onMinimize: () -> Unit,
     onEnterPip: () -> Unit,
@@ -104,12 +106,13 @@ fun FullscreenPlayer(
 ) {
     val item = playbackState.currentItem ?: return
     var controlsVisible by remember { mutableStateOf(true) }
+    var showZoomHud by remember { mutableStateOf(false) }
     var currentZoom by remember(item.id) { mutableFloatStateOf(1f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
     // Auto-hide controls while playing
-    LaunchedEffect(controlsVisible, playbackState.isPlaying) {
-        if (controlsVisible && playbackState.isPlaying) {
+    LaunchedEffect(controlsVisible, playbackState.isPlaying, showZoomHud) {
+        if (controlsVisible && playbackState.isPlaying && !showZoomHud) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -120,10 +123,10 @@ fun FullscreenPlayer(
             .fillMaxSize()
             .background(ExoColors.Background)
             .graphicsLayer {
-                translationY = dragOffsetY.coerceAtLeast(0f)
+                translationY = if (inPipMode) 0f else dragOffsetY.coerceAtLeast(0f)
             }
-            .pointerInput(currentZoom, isFullscreenLandscape) {
-                if (currentZoom <= 1.05f && !isFullscreenLandscape) {
+            .pointerInput(currentZoom, isFullscreenLandscape, inPipMode) {
+                if (!inPipMode && currentZoom <= 1.05f && !isFullscreenLandscape) {
                     detectVerticalDragGestures(
                         onDragEnd = {
                             if (dragOffsetY > 140f) {
@@ -143,8 +146,8 @@ fun FullscreenPlayer(
                 }
             }
     ) {
-        // Video Stage (fills screen in landscape, clean aspect ratio in portrait — zero crop/stretch)
-        val stageModifier = if (isFullscreenLandscape) {
+        // Video Stage (fills screen in PiP & landscape, clean 16:9 in portrait — zero crop/stretch)
+        val stageModifier = if (isFullscreenLandscape || inPipMode) {
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
@@ -158,38 +161,44 @@ fun FullscreenPlayer(
         Box(
             modifier = stageModifier
                 .onGloballyPositioned { coords ->
-                    val b = coords.boundsInWindow()
-                    onVideoBoundsChanged(
-                        Rect(
-                            b.left.roundToInt(),
-                            b.top.roundToInt(),
-                            b.right.roundToInt(),
-                            b.bottom.roundToInt()
+                    if (!inPipMode) {
+                        val b = coords.boundsInWindow()
+                        onVideoBoundsChanged(
+                            Rect(
+                                b.left.roundToInt(),
+                                b.top.roundToInt(),
+                                b.right.roundToInt(),
+                                b.bottom.roundToInt()
+                            )
                         )
-                    )
+                    }
                 }
-                .pointerInput(item.id) {
-                    detectTapGestures(
-                        onTap = { controlsVisible = !controlsVisible },
-                        onDoubleTap = { offset ->
-                            if (offset.x < size.width / 2f) onSeekBack10()
-                            else onSeekForward10()
-                            controlsVisible = true
-                        }
-                    )
+                .pointerInput(item.id, inPipMode) {
+                    if (!inPipMode) {
+                        detectTapGestures(
+                            onTap = { controlsVisible = !controlsVisible },
+                            onDoubleTap = { offset ->
+                                if (offset.x < size.width / 2f) onSeekBack10()
+                                else onSeekForward10()
+                                controlsVisible = true
+                            }
+                        )
+                    }
                 }
         ) {
             ZoomableVideoContainer(
                 modifier = Modifier.fillMaxSize(),
-                enabled = true,
+                enabled = !inPipMode,
                 maxScale = 8f,
-                resetKey = item.id,
+                resetKey = if (inPipMode) "pip" else item.id,
+                showZoomHud = showZoomHud && !inPipMode,
+                onZoomHudDismiss = { showZoomHud = false },
                 onZoomChanged = { currentZoom = it }
             ) {
                 videoSurface()
             }
 
-            if (playbackState.isBuffering && playbackState.errorMessage == null) {
+            if (!inPipMode && playbackState.isBuffering && playbackState.errorMessage == null) {
                 CircularProgressIndicator(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -199,7 +208,7 @@ fun FullscreenPlayer(
                 )
             }
 
-            if (playbackState.errorMessage != null) {
+            if (!inPipMode && playbackState.errorMessage != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -217,7 +226,7 @@ fun FullscreenPlayer(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible,
+                visible = controlsVisible && !inPipMode,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()
@@ -260,6 +269,14 @@ fun FullscreenPlayer(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(onClick = { showZoomHud = !showZoomHud }) {
+                            Icon(
+                                imageVector = Icons.Default.ZoomIn,
+                                contentDescription = "8× Zoom",
+                                tint = if (showZoomHud || currentZoom > 1.05f) ExoColors.Cyan else Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                         IconButton(onClick = onOpenBlackScreenAudio) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
@@ -379,7 +396,7 @@ fun FullscreenPlayer(
         }
 
         // Portrait metadata, action chips, and Up Next queue
-        if (!isFullscreenLandscape) {
+        if (!isFullscreenLandscape && !inPipMode) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -420,7 +437,7 @@ fun FullscreenPlayer(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // Scrollable Action Bar — Separate Share, Copy Link, PiP, Audio Mode, Quality, Download
+                        // Scrollable Action Bar — Separate Share, Copy Link, PiP, 8× Zoom, Audio Mode, Quality, Download
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -428,6 +445,7 @@ fun FullscreenPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PlayerActionChip(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
+                            PlayerActionChip(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
                             PlayerActionChip(Icons.Default.Share, "Share", Color.White) { onShare(item) }
                             PlayerActionChip(Icons.Default.ContentCopy, "Copy Link", Color.White) { onCopyLink(item) }
                             PlayerActionChip(Icons.Default.Bedtime, "Audio Mode", ExoColors.Cyan, onOpenBlackScreenAudio)

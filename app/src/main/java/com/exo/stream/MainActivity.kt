@@ -28,20 +28,45 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -239,10 +264,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isWebPipTarget(): Boolean {
+        val exoActive = playerDisplayModeState.value == PlayerDisplayMode.EXPANDED &&
+            app.playbackController.state.value.currentItem != null
+        return !exoActive && (activeTabState.value == AppTab.WEB || webController.state.value.isVideoPlaying)
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (app.preferences.autoPipEnabled.value && isAnyMediaPlaying()) {
             enterPipModeNow()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (app.preferences.backgroundAudioEnabled.value) {
+            webController.keepAliveInBackground()
         }
     }
 
@@ -252,13 +290,23 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipState.value = isInPictureInPictureMode
+        val webTarget = isWebPipTarget()
         if (isInPictureInPictureMode) {
-            // Keep playback uninterrupted in PiP
             WindowCompat.getInsetsController(window, window.decorView)
                 .hide(WindowInsetsCompat.Type.systemBars())
+            if (webTarget) {
+                if (webController.state.value.customFullscreenView != null) {
+                    webController.exitFullscreenCustomView()
+                }
+                webController.setPipCssMode(true)
+                webController.ensurePlayingForPip()
+            }
         } else {
-            WindowCompat.getInsetsController(window, window.decorView)
-                .show(WindowInsetsCompat.Type.systemBars())
+            webController.setPipCssMode(false)
+            if (webController.state.value.customFullscreenView == null) {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -266,6 +314,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // Intentionally DO NOT pause ExoPlayer or WebView here:
         // playback must continue seamlessly in PiP and background audio mode!
+        if (app.preferences.backgroundAudioEnabled.value) {
+            webController.keepAliveInBackground()
+        }
         app.playbackController.saveHistoryNow()
     }
 
@@ -283,9 +334,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildPipParams(): PictureInPictureParams {
+        val webTarget = isWebPipTarget()
         val pState = app.playbackController.state.value
-        val aspect = if (pState.videoWidth > 0 && pState.videoHeight > 0) {
-            val raw = pState.videoWidth.toFloat() / pState.videoHeight.toFloat()
+        val wState = webController.state.value
+        val vw = if (webTarget) wState.videoWidth else pState.videoWidth
+        val vh = if (webTarget) wState.videoHeight else pState.videoHeight
+
+        val aspect = if (vw > 0 && vh > 0) {
+            val raw = vw.toFloat() / vh.toFloat()
             val clamped = raw.coerceIn(0.45f, 2.35f)
             Rational((clamped * 1000).toInt(), 1000)
         } else {
@@ -328,8 +384,10 @@ class MainActivity : ComponentActivity() {
             .setAspectRatio(aspect)
             .setActions(listOf(prevAction, playPauseAction, nextAction))
 
-        videoBoundsRect?.takeIf { !it.isEmpty }?.let {
-            builder.setSourceRectHint(it)
+        if (!webTarget) {
+            videoBoundsRect?.takeIf { !it.isEmpty }?.let {
+                builder.setSourceRectHint(it)
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -348,10 +406,18 @@ class MainActivity : ComponentActivity() {
 
     private fun enterPipModeNow() {
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        // Ensure fullscreen player is focused if ExoPlayer has an active video
-        if (app.playbackController.state.value.currentItem != null &&
-            activeTabState.value != AppTab.WEB
-        ) {
+        val webTarget = isWebPipTarget()
+        if (webTarget) {
+            // Exit Chromium's detached fullscreen SurfaceView before PiP so MIUI/HyperOS never draws black!
+            if (webController.state.value.customFullscreenView != null) {
+                webController.exitFullscreenCustomView()
+            }
+            activeTabState.value = AppTab.WEB
+            playerDisplayModeState.value = PlayerDisplayMode.HIDDEN
+            webController.setPipCssMode(true)
+            webController.ensurePlayingForPip()
+            setLandscapeMode(false)
+        } else if (app.playbackController.state.value.currentItem != null) {
             playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
         }
         runCatching {
@@ -443,15 +509,37 @@ class MainActivity : ComponentActivity() {
             onDispose { searchVisibleHint = null }
         }
 
-        // Keep Android 12+ PiP params synced live with playing state & aspect ratio
+        // Keep Android 12+ PiP params synced live with BOTH ExoPlayer & WebView playing state & exact aspect ratio
         LaunchedEffect(
             playbackState.isPlaying,
             playbackState.videoWidth,
             playbackState.videoHeight,
             webState.isVideoPlaying,
+            webState.videoWidth,
+            webState.videoHeight,
+            activeTab,
+            playerDisplayMode,
             autoPipEnabled
         ) {
             updatePipParams()
+        }
+
+        // Auto-rotate to landscape & hide system bars when YouTube HTML5 fullscreen opens
+        var webFsManualPortrait by remember { mutableStateOf(false) }
+        var webFsControlsVisible by remember { mutableStateOf(true) }
+        var webFsShowZoomHud by remember { mutableStateOf(false) }
+        LaunchedEffect(webState.customFullscreenView, inPip, webFsManualPortrait) {
+            val fsActive = webState.customFullscreenView != null
+            if (fsActive && !inPip) {
+                webFsControlsVisible = true
+                setLandscapeMode(!webFsManualPortrait)
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .hide(WindowInsetsCompat.Type.systemBars())
+            } else if (!fsActive && !isLandscapeFullscreen && !inPip) {
+                webFsManualPortrait = false
+                webFsShowZoomHud = false
+                setLandscapeMode(false)
+            }
         }
 
         // Attach visualizer engine when Black-Screen Audio Mode is active
@@ -510,15 +598,20 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        // Back button handling: exit audio mode -> exit landscape -> collapse player -> web back -> exit
+        // Back button handling: exit audio mode -> exit HTML5 fullscreen -> exit landscape -> collapse player -> web back -> exit
         BackHandler(
             enabled = showBlackScreenAudio ||
+                webState.customFullscreenView != null ||
                 isLandscapeFullscreen ||
                 playerDisplayMode == PlayerDisplayMode.EXPANDED ||
                 (activeTab == AppTab.WEB && webState.canGoBack)
         ) {
             when {
                 showBlackScreenAudio -> showBlackScreenAudio = false
+                webState.customFullscreenView != null -> {
+                    webController.exitFullscreenCustomView()
+                    setLandscapeMode(false)
+                }
                 isLandscapeFullscreen -> {
                     isLandscapeFullscreen = false
                     setLandscapeMode(false)
@@ -564,63 +657,24 @@ class MainActivity : ComponentActivity() {
             showBlackScreenAudio = true
         }
 
-        // ─── 1. PURE PICTURE-IN-PICTURE MODE (ZERO CHROME, ZERO BLACK SCREEN) ───
-        if (inPip) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
-                val customFs = webState.customFullscreenView
-                when {
-                    customFs != null -> {
-                        AndroidView(
-                            factory = {
-                                (customFs.parent as? ViewGroup)?.removeView(customFs)
-                                customFs
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    activeTab == AppTab.WEB && playerDisplayMode != PlayerDisplayMode.EXPANDED && webState.isVideoPlaying -> {
-                        AndroidView(
-                            factory = {
-                                webController.webView.apply {
-                                    (parent as? ViewGroup)?.removeView(this)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    playbackState.currentItem != null -> {
-                        exoSurfaceContent()
-                    }
-                    else -> {
-                        AndroidView(
-                            factory = {
-                                webController.webView.apply {
-                                    (parent as? ViewGroup)?.removeView(this)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-            return
-        }
+        // ─── 1. MAIN APP SHELL (STAYS MOUNTED IN PiP — ZERO REPARENTING, ZERO BLACK SCREEN!) ───
+        val isWebCustomFullscreen = webState.customFullscreenView != null
+        val hideChrome = inPip ||
+            playerDisplayMode == PlayerDisplayMode.EXPANDED ||
+            isLandscapeFullscreen ||
+            isWebCustomFullscreen
+        val hideTopBar = hideChrome || (activeTab == AppTab.WEB && webState.isWatchPage)
 
-        // ─── 2. MAIN APP SHELL ───
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ExoColors.Background)
+                .background(if (inPip) Color.Black else ExoColors.Background)
         ) {
             Scaffold(
-                containerColor = ExoColors.Background,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                containerColor = if (inPip) Color.Black else ExoColors.Background,
+                snackbarHost = { if (!inPip) SnackbarHost(snackbarHostState) },
                 topBar = {
-                    if (playerDisplayMode != PlayerDisplayMode.EXPANDED && !isLandscapeFullscreen) {
+                    if (!hideTopBar) {
                         ExoBrandHeader(
                             searchVisible = searchBarVisible,
                             searchQuery = searchQuery,
@@ -646,7 +700,7 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 bottomBar = {
-                    if (playerDisplayMode != PlayerDisplayMode.EXPANDED && !isLandscapeFullscreen) {
+                    if (!hideChrome) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -705,7 +759,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
+                        .then(if (inPip) Modifier else Modifier.padding(innerPadding))
                 ) {
                     when (activeTab) {
                         AppTab.HOME -> HomeScreen(
@@ -728,7 +782,9 @@ class MainActivity : ComponentActivity() {
                         AppTab.WEB -> WebStreamScreen(
                             controller = webController,
                             webState = webState,
+                            inPipMode = inPip,
                             onEnterPip = { enterPipModeNow() },
+                            onEnterFullscreen = { webController.triggerPageFullscreen() },
                             onOpenBlackScreenAudio = { enterBlackScreenAudio() },
                             onShare = { t, u -> ShareCopyActions.shareVideo(this@MainActivity, t, u) },
                             onCopyLink = { u ->
@@ -880,89 +936,207 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // ─── 3. EXPANDED FULLSCREEN EXOPLAYER OVERLAY ───
-            AnimatedVisibility(
-                visible = playerDisplayMode == PlayerDisplayMode.EXPANDED && playbackState.currentItem != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (isLandscapeFullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
-            ) {
-                FullscreenPlayer(
-                    playbackState = playbackState,
-                    selectedQuality = selectedQuality,
-                    dataSaverEnabled = dataSaverEnabled,
-                    isFullscreenLandscape = isLandscapeFullscreen,
-                    videoSurface = { exoSurfaceContent() },
-                    onMinimize = {
-                        if (isLandscapeFullscreen) {
-                            isLandscapeFullscreen = false
-                            setLandscapeMode(false)
-                        }
-                        playerDisplayModeState.value = PlayerDisplayMode.MINI
-                    },
-                    onEnterPip = { enterPipModeNow() },
-                    onToggleFullscreen = {
-                        isLandscapeFullscreen = !isLandscapeFullscreen
-                        setLandscapeMode(isLandscapeFullscreen)
-                    },
-                    onOpenQualitySheet = { showQualitySheet = true },
-                    onOpenBlackScreenAudio = { enterBlackScreenAudio() },
-                    onPlayPause = { app.playbackController.togglePlayPause() },
-                    onSeekBack10 = { app.playbackController.seekBy(-10_000L) },
-                    onSeekForward10 = { app.playbackController.seekBy(10_000L) },
-                    onSeekTo = { app.playbackController.seekTo(it) },
-                    onPrev = { app.playbackController.skipPrev() },
-                    onNext = { app.playbackController.skipNext() },
-                    onShare = { ShareCopyActions.shareVideo(this@MainActivity, it.title, it.shareUrl) },
-                    onCopyLink = {
-                        if (ShareCopyActions.copyLink(this@MainActivity, it.shareUrl)) {
-                            showToast("Link copied to clipboard")
-                        }
-                    },
-                    onDownload = { handleDownload(it) },
-                    onQueueItemClick = { app.playbackController.playItem(it, playbackState.queue) },
-                    onVideoBoundsChanged = { rect ->
-                        videoBoundsRect = rect
-                        updatePipParams()
-                    }
-                )
-            }
-
-            // ─── 4. HTML5 WEBVIEW FULLSCREEN VIEW ───
-            webState.customFullscreenView?.let { customView ->
+            // ─── 3. EXPANDED FULLSCREEN EXOPLAYER OVERLAY (direct conditional = zero dual-PlayerView race!) ───
+            if (playerDisplayMode == PlayerDisplayMode.EXPANDED && playbackState.currentItem != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black),
-                    contentAlignment = Alignment.Center
+                        .then(if (isLandscapeFullscreen || inPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
                 ) {
-                    AndroidView(
-                        factory = {
-                            (customView.parent as? ViewGroup)?.removeView(customView)
-                            customView
+                    FullscreenPlayer(
+                        playbackState = playbackState,
+                        selectedQuality = selectedQuality,
+                        dataSaverEnabled = dataSaverEnabled,
+                        isFullscreenLandscape = isLandscapeFullscreen,
+                        inPipMode = inPip,
+                        videoSurface = { exoSurfaceContent() },
+                        onMinimize = {
+                            if (isLandscapeFullscreen) {
+                                isLandscapeFullscreen = false
+                                setLandscapeMode(false)
+                            }
+                            playerDisplayModeState.value = PlayerDisplayMode.MINI
                         },
-                        modifier = Modifier.fillMaxSize()
+                        onEnterPip = { enterPipModeNow() },
+                        onToggleFullscreen = {
+                            isLandscapeFullscreen = !isLandscapeFullscreen
+                            setLandscapeMode(isLandscapeFullscreen)
+                        },
+                        onOpenQualitySheet = { showQualitySheet = true },
+                        onOpenBlackScreenAudio = { enterBlackScreenAudio() },
+                        onPlayPause = { app.playbackController.togglePlayPause() },
+                        onSeekBack10 = { app.playbackController.seekBy(-10_000L) },
+                        onSeekForward10 = { app.playbackController.seekBy(10_000L) },
+                        onSeekTo = { app.playbackController.seekTo(it) },
+                        onPrev = { app.playbackController.skipPrev() },
+                        onNext = { app.playbackController.skipNext() },
+                        onShare = { ShareCopyActions.shareVideo(this@MainActivity, it.title, it.shareUrl) },
+                        onCopyLink = {
+                            if (ShareCopyActions.copyLink(this@MainActivity, it.shareUrl)) {
+                                showToast("Link copied to clipboard")
+                            }
+                        },
+                        onDownload = { handleDownload(it) },
+                        onQueueItemClick = { app.playbackController.playItem(it, playbackState.queue) },
+                        onVideoBoundsChanged = { rect ->
+                            videoBoundsRect = rect
+                            updatePipParams()
+                        }
                     )
                 }
             }
 
+            // ─── 4. HTML5 WEBVIEW FULLSCREEN VIEW (LANDSCAPE + 8× PINCH ZOOM + AUTO-HIDING HUD!) ───
+            webState.customFullscreenView?.let { customView ->
+                LaunchedEffect(webFsControlsVisible, webState.isVideoPlaying, webFsShowZoomHud) {
+                    if (webFsControlsVisible && webState.isVideoPlaying && !webFsShowZoomHud) {
+                        kotlinx.coroutines.delay(4_000L)
+                        webFsControlsVisible = false
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { webFsControlsVisible = !webFsControlsVisible },
+                                onDoubleTap = { offset ->
+                                    if (offset.x < size.width / 2f) webController.seekBySeconds(-10)
+                                    else webController.seekBySeconds(10)
+                                    webFsControlsVisible = true
+                                }
+                            )
+                        }
+                ) {
+                    com.exo.stream.ui.components.ZoomableVideoContainer(
+                        modifier = Modifier.fillMaxSize(),
+                        enabled = !inPip,
+                        maxScale = 8f,
+                        resetKey = "webfs",
+                        showZoomHud = webFsShowZoomHud && !inPip,
+                        onZoomHudDismiss = { webFsShowZoomHud = false }
+                    ) {
+                        AndroidView(
+                            factory = {
+                                (customView.parent as? ViewGroup)?.removeView(customView)
+                                customView
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    // Auto-hiding HUD controls on top of YouTube fullscreen
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = webFsControlsVisible && !inPip,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.65f),
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.65f)
+                                        )
+                                    )
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = {
+                                    webController.exitFullscreenCustomView()
+                                    setLandscapeMode(false)
+                                }) {
+                                    Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White)
+                                }
+                                Text(
+                                    text = webState.videoTitle.ifBlank { webState.pageTitle },
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { webFsShowZoomHud = !webFsShowZoomHud }) {
+                                    Icon(
+                                        Icons.Default.ZoomIn,
+                                        "8× Zoom",
+                                        tint = if (webFsShowZoomHud) ExoColors.Cyan else Color.White
+                                    )
+                                }
+                                IconButton(onClick = { webFsManualPortrait = !webFsManualPortrait }) {
+                                    Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White)
+                                }
+                                IconButton(onClick = { enterBlackScreenAudio() }) {
+                                    Icon(Icons.Default.Bedtime, "Audio Mode", tint = ExoColors.Cyan)
+                                }
+                                IconButton(onClick = { enterPipModeNow() }) {
+                                    Icon(Icons.Default.PictureInPictureAlt, "PiP", tint = ExoColors.Accent)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { webController.skipPrev() }) {
+                                    Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
+                                }
+                                IconButton(onClick = { webController.seekBySeconds(-10) }) {
+                                    Icon(Icons.Default.Replay10, "-10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape)
+                                        .background(ExoColors.Accent.copy(alpha = 0.9f))
+                                        .clickable { webController.togglePlayPause() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        "Play/Pause",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                                IconButton(onClick = { webController.seekBySeconds(10) }) {
+                                    Icon(Icons.Default.Forward10, "+10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                                }
+                                IconButton(onClick = { webController.skipNext() }) {
+                                    Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(30.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ─── 5. BLACK-SCREEN AUDIO MODE WITH VISUALIZER ───
-            AnimatedVisibility(
-                visible = showBlackScreenAudio,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.fillMaxSize()
-            ) {
+            if (showBlackScreenAudio && !inPip) {
                 val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
                 BlackScreenAudioMode(
                     title = if (usingExo) playbackState.currentItem?.title.orEmpty() else webState.videoTitle.ifBlank { webState.pageTitle },
                     subtitle = if (usingExo) playbackState.currentItem?.channel.orEmpty() else "YouTube Audio Stream",
                     isPlaying = if (usingExo) playbackState.isPlaying else webState.isVideoPlaying,
                     visualizerLevels = visualizerLevels,
-                    volume = playbackState.volume,
-                    onVolumeChange = { app.playbackController.setVolume(it) },
+                    volume = if (usingExo) playbackState.volume else webState.volume,
+                    onVolumeChange = { vol ->
+                        if (usingExo) app.playbackController.setVolume(vol)
+                        else webController.setVideoVolume(vol)
+                    },
                     onPlayPause = {
                         if (usingExo) app.playbackController.togglePlayPause()
                         else webController.togglePlayPause()
@@ -988,7 +1162,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // ─── 6. QUALITY & DATA SAVER SHEET ───
-            if (showQualitySheet) {
+            if (showQualitySheet && !inPip) {
                 QualitySheet(
                     selectedQuality = selectedQuality,
                     dataSaverEnabled = dataSaverEnabled,
@@ -1012,7 +1186,7 @@ class MainActivity : ComponentActivity() {
 
             // ─── 7. IN-PLACE APP UPDATE DIALOG ───
             val pendingUpdate = updateInfo
-            if (showUpdateDialog && pendingUpdate != null && pendingUpdate.isUpdateAvailable) {
+            if (!inPip && showUpdateDialog && pendingUpdate != null && pendingUpdate.isUpdateAvailable) {
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { if (updateProgress == null) showUpdateDialog = false },
                     containerColor = ExoColors.Surface,
