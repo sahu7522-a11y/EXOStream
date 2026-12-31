@@ -122,6 +122,7 @@ class HybridWebPlayerController(
 
     var adBlockEnabled: Boolean = true
     var dataSaverEnabled: Boolean = false
+    var darkThemeForced: Boolean = true
     private var pendingResumeSec: Double = 0.0
     private var lastScrollY: Float = 0f
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -517,6 +518,61 @@ class HybridWebPlayerController(
         }
     }
 
+    /** Opens YouTube's native 3-dot / settings menu triggered cleanly from our app's Settings screen */
+    fun openYouTubeNativeMenu() {
+        webView.post {
+            webView.evaluateJavascript(
+                """
+                (function() {
+                    var btn = document.querySelector(
+                        'ytm-mobile-topbar-renderer ytm-topbar-menu-button-renderer button,' +
+                        'ytm-mobile-topbar-renderer button[aria-label*="More" i],' +
+                        'ytm-mobile-topbar-renderer button[aria-label*="Menu" i],' +
+                        'ytm-mobile-topbar-renderer button[aria-label*="Account" i],' +
+                        'header button[aria-label*="More" i]'
+                    );
+                    if (btn) {
+                        btn.style.setProperty('display', 'inline-flex', 'important');
+                        btn.click();
+                        setTimeout(function(){ if (window.__exoCleanHeader) window.__exoCleanHeader(); }, 50);
+                    } else {
+                        window.location.href = 'https://m.youtube.com/account';
+                    }
+                })();
+                """.trimIndent(),
+                null
+            )
+        }
+    }
+
+    /** Opens YouTube's player quality/speed/captions gear menu */
+    fun openYouTubePlayerSettings() {
+        webView.post {
+            webView.evaluateJavascript(
+                """
+                (function() {
+                    var btn = document.querySelector(
+                        '.player-settings-icon, button[aria-label*="Playback settings" i], button[aria-label*="Settings" i], .ytp-settings-button'
+                    );
+                    if (btn) btn.click();
+                })();
+                """.trimIndent(),
+                null
+            )
+        }
+    }
+
+    fun openYouTubeFeed(url: String) {
+        loadUrl(url)
+    }
+
+    fun clearYouTubeCache() {
+        webView.post {
+            runCatching { webView.clearCache(true) }
+            webView.reload()
+        }
+    }
+
     private fun checkIsWatchPage(url: String): Boolean {
         val lower = url.lowercase()
         return lower.contains("/watch") || lower.contains("/shorts/") || lower.contains("/live/")
@@ -562,9 +618,51 @@ class HybridWebPlayerController(
                     try { window.ExoBridge.postScroll(window.scrollY || 0); } catch(e) {}
                 }, { passive: true });
 
+                // Permanent clean YouTube top bar: remove duplicate Search icon, 3-dot menu & "Open App" pill
+                // (all 3-dot menu actions live cleanly inside ✰ĖӾØ✰ Settings!)
+                window.__exoCleanHeader = function() {
+                    try {
+                        var sid = '__exo_clean_header_style';
+                        if (!document.getElementById(sid)) {
+                            var st = document.createElement('style');
+                            st.id = sid;
+                            st.textContent = [
+                                ':root, html, body { color-scheme: dark !important; background-color: #0a0a0c !important; }',
+                                'ytm-mobile-topbar-renderer { background: #0a0a0c !important; border-bottom: 1px solid rgba(255,255,255,0.06) !important; }',
+                                'ytm-mobile-topbar-renderer button[aria-label*="Search" i], ytm-mobile-topbar-renderer a[aria-label*="Search" i], ytm-mobile-topbar-renderer ytm-searchbox, ytm-mobile-topbar-renderer .icon-button[aria-label*="Search" i] { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; padding: 0 !important; margin: 0 !important; }',
+                                'ytm-mobile-topbar-renderer ytm-topbar-menu-button-renderer, ytm-mobile-topbar-renderer button[aria-label*="More" i], ytm-mobile-topbar-renderer button[aria-label*="Menu" i], ytm-mobile-topbar-renderer button[aria-label*="Settings" i], ytm-mobile-topbar-renderer button[aria-label*="Action" i] { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; padding: 0 !important; margin: 0 !important; }',
+                                'ytm-mobile-topbar-renderer a[href*="vnd.youtube"], ytm-mobile-topbar-renderer a[href*="intent:"], ytm-mobile-topbar-renderer .topbar-menu-button-avatar-button, ytm-mobile-topbar-renderer ytm-button-renderer, ytm-app-upsell-dialog-renderer, ytm-mealbar-promo-renderer { display: none !important; visibility: hidden !important; }'
+                            ].join('\n');
+                            (document.head || document.documentElement).appendChild(st);
+                        }
+
+                        var bar = document.querySelector('ytm-mobile-topbar-renderer, header');
+                        if (bar) {
+                            var controls = bar.querySelectorAll('button, a, ytm-button-renderer, ytm-topbar-menu-button-renderer');
+                            for (var i = 0; i < controls.length; i++) {
+                                var el = controls[i];
+                                // Always keep the ▶ YouTube brand logo visible
+                                if (el.id === 'home-icon' || el.matches('a#logo, ytm-home-logo a, [aria-label="YouTube Home" i]') || el.querySelector('ytm-home-logo, c3-icon[icon="yt-icons:youtube-logo"]')) {
+                                    continue;
+                                }
+                                var label = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).trim().toLowerCase();
+                                var href = (el.getAttribute('href') || '').toLowerCase();
+                                var isOpenApp = label.indexOf('open app') !== -1 || label.indexOf('get app') !== -1 || href.indexOf('vnd.youtube') !== -1 || href.indexOf('intent:') !== -1;
+                                var isSearch = label === 'search' || label.indexOf('search youtube') !== -1 || el.matches('ytm-searchbox, .search-icon');
+                                var isMoreMenu = label.indexOf('more') !== -1 || label.indexOf('menu') !== -1 || label.indexOf('option') !== -1 || label.indexOf('account') !== -1 || label.indexOf('settings') !== -1 || el.tagName.toLowerCase() === 'ytm-topbar-menu-button-renderer';
+                                if (isOpenApp || isSearch || isMoreMenu) {
+                                    el.style.setProperty('display', 'none', 'important');
+                                }
+                            }
+                        }
+                    } catch(e) {}
+                };
+                window.__exoCleanHeader();
+
                 // Video telemetry loop (600ms) for Watch History, Resume, Share, exact PiP aspect ratio & play state
                 setInterval(function() {
                     try {
+                        if (window.__exoCleanHeader) window.__exoCleanHeader();
                         var v = document.querySelector('video');
                         if (v) {
                             var playing = !v.paused && !v.ended && v.readyState > 1;

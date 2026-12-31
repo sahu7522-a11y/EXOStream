@@ -777,7 +777,14 @@ class MainActivity : ComponentActivity() {
                                         selected = activeTab == tab,
                                         onClick = { activeTabState.value = tab },
                                         icon = { Icon(icon, contentDescription = label) },
-                                        label = { Text(label, maxLines = 1) },
+                                        label = {
+                                            Text(
+                                                text = if (tab == AppTab.DOWNLOADS) "Saved" else label,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = ExoColors.Accent,
                                             selectedTextColor = ExoColors.Accent,
@@ -967,6 +974,26 @@ class MainActivity : ComponentActivity() {
                                         updateMessage = it.message ?: "APK download failed."
                                     }
                                 }
+                            },
+                            onOpenYouTubeMenu = {
+                                activeTabState.value = AppTab.WEB
+                                webController.openYouTubeNativeMenu()
+                            },
+                            onOpenPlayerSettings = {
+                                activeTabState.value = AppTab.WEB
+                                webController.openYouTubePlayerSettings()
+                            },
+                            onOpenYouTubeSubscriptions = {
+                                activeTabState.value = AppTab.WEB
+                                webController.openYouTubeFeed("https://m.youtube.com/feed/subscriptions")
+                            },
+                            onOpenYouTubeAccount = {
+                                activeTabState.value = AppTab.WEB
+                                webController.openYouTubeFeed("https://m.youtube.com/feed/you")
+                            },
+                            onClearYouTubeCache = {
+                                webController.clearYouTubeCache()
+                                showToast("YouTube cache cleared")
                             }
                         )
                     }

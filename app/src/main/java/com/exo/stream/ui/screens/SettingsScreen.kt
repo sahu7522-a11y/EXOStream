@@ -77,7 +77,12 @@ fun SettingsScreen(
     onSaveUpdateRepo: (String) -> Unit,
     onSaveUpdateToken: (String) -> Unit,
     onCheckForUpdate: (String) -> Unit,
-    onInstallUpdate: (AppUpdateInfo) -> Unit
+    onInstallUpdate: (AppUpdateInfo) -> Unit,
+    onOpenYouTubeMenu: () -> Unit = {},
+    onOpenPlayerSettings: () -> Unit = {},
+    onOpenYouTubeSubscriptions: () -> Unit = {},
+    onOpenYouTubeAccount: () -> Unit = {},
+    onClearYouTubeCache: () -> Unit = {}
 ) {
     var repoField by remember(updateRepo) { mutableStateOf(updateRepo) }
     var tokenField by remember(updateGithubToken) { mutableStateOf(updateGithubToken) }
@@ -200,6 +205,52 @@ fun SettingsScreen(
                     color = ExoColors.Cyan,
                     fontSize = 13.sp
                 )
+            }
+        }
+
+        // YouTube 3-Dot Menu Card (moved out of YouTube header for a cleaner player!)
+        SettingsCard(title = "YouTube Menu (3-Dot Options)") {
+            Text(
+                text = "YouTube ke top bar se Search, Open App aur 3-Dot menu hata diye gaye hain. Saare YouTube options ab yahan se access karo:",
+                color = ExoColors.TextSecondary,
+                fontSize = 11.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenYouTubeMenu,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("YouTube Menu", color = ExoColors.Cyan, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onOpenPlayerSettings,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Video Settings", color = ExoColors.Cyan, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenYouTubeSubscriptions,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Subscriptions", color = Color.White, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onOpenYouTubeAccount,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Your Channel", color = Color.White, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onClearYouTubeCache,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Clear YouTube Cache & Reload", color = ExoColors.Accent, fontSize = 12.sp)
             }
         }
 
