@@ -35,7 +35,9 @@ data class WebPlaybackState(
     val customFullscreenView: View? = null,
     val isSignedIn: Boolean = false,
     val isWatchPage: Boolean = false,
-    val volume: Float = 1.0f
+    val volume: Float = 1.0f,
+    val playbackSpeed: Float = 1.0f,
+    val loopEnabled: Boolean = false
 )
 
 /**
@@ -382,6 +384,33 @@ class HybridWebPlayerController(
             "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=$clean;}})();",
             null
         )
+    }
+
+    fun pause() {
+        userExplicitlyPaused = true
+        webView.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(v){window.__exoUserPaused=true;v.pause();}})();",
+            null
+        )
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clean = speed.coerceIn(0.25f, 4.0f)
+        _state.value = _state.value.copy(playbackSpeed = clean)
+        webView.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(v){v.playbackRate=$clean;}})();",
+            null
+        )
+    }
+
+    fun toggleLoop(): Boolean {
+        val next = !_state.value.loopEnabled
+        _state.value = _state.value.copy(loopEnabled = next)
+        webView.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(v){v.loop=$next;}})();",
+            null
+        )
+        return next
     }
 
     /**

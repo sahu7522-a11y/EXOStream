@@ -1,7 +1,13 @@
 package com.exo.stream.ui.screens
 
 import android.view.ViewGroup
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +30,8 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -32,6 +40,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,23 +73,25 @@ fun WebStreamScreen(
     onEnterPip: () -> Unit,
     onEnterFullscreen: () -> Unit,
     onOpenBlackScreenAudio: () -> Unit,
+    onOpenPremiumTools: () -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
     onCopyLink: (url: String) -> Unit
 ) {
     var showZoomHud by remember { mutableStateOf(false) }
-    val hideControls = inPipMode || isCleanLandscape
+    // Collapsible / hideable control strip — hidden by default for a sleek, clutter-free player!
+    var controlsExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (!hideControls && webState.isLoading && webState.progress in 1..99) {
+        if (!inPipMode && !isCleanLandscape && webState.isLoading && webState.progress in 1..99) {
             LinearProgressIndicator(
                 progress = { webState.progress / 100f },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
+                    .height(2.dp),
                 color = ExoColors.Accent,
                 trackColor = ExoColors.SurfaceElevated
             )
@@ -123,68 +134,93 @@ fun WebStreamScreen(
                 )
             }
 
-            // Ultra-minimal floating control bar in rotated clean cinema mode (zero Like/Comment/Subscribe/Channel Logo!)
-            if (isCleanLandscape && !inPipMode) {
-                Row(
+            // Sleek floating toggle pill in bottom-right corner to show/hide Back/Prev/-10s/+10s/PiP/Premium controls
+            if (!inPipMode) {
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
                 ) {
-                    WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
-                    WebControlPill(
-                        if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        if (webState.isVideoPlaying) "Pause" else "Play",
-                        ExoColors.Accent
-                    ) { controller.togglePlayPause() }
-                    WebControlPill(Icons.Default.Forward10, "+10s", ExoColors.Cyan) { controller.seekBySeconds(10) }
-                    WebControlPill(Icons.Default.ZoomIn, "8×", ExoColors.Cyan) { showZoomHud = !showZoomHud }
-                    WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
-                }
-            }
-        }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 10.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xCC121218))
+                                .border(
+                                    0.7.dp,
+                                    Color.White.copy(alpha = 0.16f),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable { controlsExpanded = !controlsExpanded }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (controlsExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                contentDescription = if (controlsExpanded) "Hide controls" else "Show controls",
+                                tint = ExoColors.Cyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = if (controlsExpanded) "Hide" else "Tools",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
 
-        // Hide all control chrome cleanly in PiP & rotated clean cinema mode
-        if (!hideControls) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(ExoColors.Surface)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WebControlPill(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { controller.goBack() }
-                WebControlPill(Icons.Default.SkipPrevious, "Prev", Color.White) { controller.skipPrev() }
-                WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
-                WebControlPill(
-                    if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    if (webState.isVideoPlaying) "Pause" else "Play",
-                    ExoColors.Accent
-                ) { controller.togglePlayPause() }
-                WebControlPill(Icons.Default.Forward10, "+10s", ExoColors.Cyan) { controller.seekBySeconds(10) }
-                WebControlPill(Icons.Default.SkipNext, "Next", Color.White) { controller.skipNext() }
-                WebControlPill(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
-                WebControlPill(Icons.Default.Fullscreen, "Full", Color.White, onEnterFullscreen)
-                WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
-                WebControlPill(Icons.Default.Bedtime, "Audio", ExoColors.Cyan, onOpenBlackScreenAudio)
-                WebControlPill(Icons.Default.Share, "Share", Color.White) {
-                    onShare(webState.videoTitle.ifBlank { webState.pageTitle }, webState.currentUrl)
+                    // Collapsible control drawer (slides smoothly in/out on demand!)
+                    AnimatedVisibility(
+                        visible = controlsExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xE60C0C10))
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            WebControlPill(Icons.Default.Speed, "Premium", ExoColors.Gold, onOpenPremiumTools)
+                            WebControlPill(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { controller.goBack() }
+                            WebControlPill(Icons.Default.SkipPrevious, "Prev", Color.White) { controller.skipPrev() }
+                            WebControlPill(Icons.Default.Replay10, "-10s", ExoColors.Cyan) { controller.seekBySeconds(-10) }
+                            WebControlPill(
+                                if (webState.isVideoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (webState.isVideoPlaying) "Pause" else "Play",
+                                ExoColors.Accent
+                            ) { controller.togglePlayPause() }
+                            WebControlPill(Icons.Default.Forward10, "+10s", ExoColors.Cyan) { controller.seekBySeconds(10) }
+                            WebControlPill(Icons.Default.SkipNext, "Next", Color.White) { controller.skipNext() }
+                            WebControlPill(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
+                            WebControlPill(Icons.Default.Fullscreen, "Full", Color.White, onEnterFullscreen)
+                            WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
+                            WebControlPill(Icons.Default.Bedtime, "Audio", ExoColors.Cyan, onOpenBlackScreenAudio)
+                            WebControlPill(Icons.Default.Share, "Share", Color.White) {
+                                onShare(webState.videoTitle.ifBlank { webState.pageTitle }, webState.currentUrl)
+                            }
+                            WebControlPill(Icons.Default.ContentCopy, "Copy", Color.White) {
+                                onCopyLink(webState.currentUrl)
+                            }
+                            WebControlPill(
+                                Icons.AutoMirrored.Filled.Login,
+                                if (webState.isSignedIn) "Account" else "Sign In",
+                                if (webState.isSignedIn) ExoColors.Green else ExoColors.Gold
+                            ) { controller.openGoogleSignIn() }
+                            WebControlPill(Icons.Default.Refresh, "Reload", Color.White) { controller.reload() }
+                        }
+                    }
                 }
-                WebControlPill(Icons.Default.ContentCopy, "Copy", Color.White) {
-                    onCopyLink(webState.currentUrl)
-                }
-                WebControlPill(
-                    Icons.AutoMirrored.Filled.Login,
-                    if (webState.isSignedIn) "Account" else "Sign In",
-                    if (webState.isSignedIn) ExoColors.Green else ExoColors.Gold
-                ) { controller.openGoogleSignIn() }
-                WebControlPill(Icons.Default.Refresh, "Reload", Color.White) { controller.reload() }
             }
         }
     }
@@ -199,14 +235,14 @@ private fun WebControlPill(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(ExoColors.SurfaceElevated)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(text = label, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -497,8 +497,24 @@ class MainActivity : ComponentActivity() {
         var searchQuery by remember { mutableStateOf("") }
         var searchBarVisible by remember { mutableStateOf(true) }
         var showQualitySheet by remember { mutableStateOf(false) }
+        var showPremiumTools by remember { mutableStateOf(false) }
+        var screenLocked by remember { mutableStateOf(false) }
+        var sleepRemainingSeconds by remember { mutableStateOf(0L) }
         var showBlackScreenAudio by remember { mutableStateOf(false) }
         var isLandscapeFullscreen by remember { mutableStateOf(false) }
+
+        // Live Sleep Timer — automatically pauses both ExoPlayer & WebView when timer reaches 0
+        LaunchedEffect(sleepRemainingSeconds > 0L) {
+            while (sleepRemainingSeconds > 0L) {
+                kotlinx.coroutines.delay(1_000L)
+                sleepRemainingSeconds = (sleepRemainingSeconds - 1L).coerceAtLeast(0L)
+                if (sleepRemainingSeconds == 0L) {
+                    app.playbackController.pause()
+                    webController.pause()
+                    snackbarHostState.showSnackbar("Sleep timer ended — playback paused")
+                }
+            }
+        }
 
         var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
         var updateChecking by remember { mutableStateOf(false) }
@@ -740,8 +756,7 @@ class MainActivity : ComponentActivity() {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(ExoColors.Surface)
-                                .navigationBarsPadding()
+                                .background(Color(0xFF0C0C10))
                         ) {
                             if (playerDisplayMode == PlayerDisplayMode.MINI && playbackState.currentItem != null) {
                                 val miniItem = playbackState.currentItem!!
@@ -764,37 +779,10 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            NavigationBar(containerColor = ExoColors.Surface) {
-                                val navItems = listOf(
-                                    Triple(AppTab.HOME, Icons.Default.Home, "Home"),
-                                    Triple(AppTab.WEB, Icons.Default.Language, "YouTube"),
-                                    Triple(AppTab.HISTORY, Icons.Default.History, "History"),
-                                    Triple(AppTab.DOWNLOADS, Icons.Default.Download, "Downloads"),
-                                    Triple(AppTab.SETTINGS, Icons.Default.Settings, "Settings")
-                                )
-                                navItems.forEach { (tab, icon, label) ->
-                                    NavigationBarItem(
-                                        selected = activeTab == tab,
-                                        onClick = { activeTabState.value = tab },
-                                        icon = { Icon(icon, contentDescription = label) },
-                                        label = {
-                                            Text(
-                                                text = if (tab == AppTab.DOWNLOADS) "Saved" else label,
-                                                fontSize = 10.sp,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = ExoColors.Accent,
-                                            selectedTextColor = ExoColors.Accent,
-                                            unselectedIconColor = ExoColors.TextSecondary,
-                                            unselectedTextColor = ExoColors.TextSecondary,
-                                            indicatorColor = ExoColors.AccentSoft
-                                        )
-                                    )
-                                }
-                            }
+                            com.exo.stream.ui.components.ExoBottomNavBar(
+                                activeTab = activeTab,
+                                onTabSelected = { activeTabState.value = it }
+                            )
                         }
                     }
                 }
@@ -830,6 +818,7 @@ class MainActivity : ComponentActivity() {
                             onEnterPip = { enterPipModeNow() },
                             onEnterFullscreen = { webController.triggerPageFullscreen() },
                             onOpenBlackScreenAudio = { enterBlackScreenAudio() },
+                            onOpenPremiumTools = { showPremiumTools = true },
                             onShare = { t, u -> ShareCopyActions.shareVideo(this@MainActivity, t, u) },
                             onCopyLink = { u ->
                                 if (ShareCopyActions.copyLink(this@MainActivity, u)) {
@@ -1014,6 +1003,9 @@ class MainActivity : ComponentActivity() {
                         dataSaverEnabled = dataSaverEnabled,
                         isFullscreenLandscape = exoLandscape,
                         inPipMode = inPip,
+                        screenLocked = screenLocked,
+                        onToggleLock = { screenLocked = !screenLocked },
+                        onOpenPremiumTools = { showPremiumTools = true },
                         videoSurface = { exoSurfaceContent() },
                         onMinimize = {
                             if (isLandscapeFullscreen) {
@@ -1226,7 +1218,59 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // ─── 6. QUALITY & DATA SAVER SHEET ───
+            // ─── 6. PREMIUM CONTROLS SHEET (Speed, Sleep Timer, Loop, Screen Lock) ───
+            if (showPremiumTools && !inPip) {
+                val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
+                com.exo.stream.ui.components.PremiumToolsSheet(
+                    currentSpeed = if (usingExo) playbackState.playbackSpeed else webState.playbackSpeed,
+                    loopMode = if (usingExo) playbackState.repeatMode else if (webState.loopEnabled) 1 else 0,
+                    sleepRemainingSeconds = sleepRemainingSeconds,
+                    onSpeedSelected = { spd ->
+                        if (usingExo) app.playbackController.setPlaybackSpeed(spd)
+                        else webController.setPlaybackSpeed(spd)
+                        showToast("Speed set to ${if (spd % 1f == 0f) spd.toInt().toString() else spd.toString()}×")
+                    },
+                    onLoopModeToggle = {
+                        if (usingExo) {
+                            app.playbackController.cycleRepeatMode()
+                            val label = when (app.playbackController.state.value.repeatMode) {
+                                1 -> "Loop One enabled"
+                                2 -> "Repeat Queue enabled"
+                                else -> "Loop disabled"
+                            }
+                            showToast(label)
+                        } else {
+                            val looped = webController.toggleLoop()
+                            showToast(if (looped) "Video loop enabled" else "Video loop disabled")
+                        }
+                    },
+                    onSleepTimerSelected = { minutes ->
+                        sleepRemainingSeconds = minutes * 60L
+                        showToast(if (minutes == 0) "Sleep timer turned off" else "Sleep timer set for $minutes min")
+                    },
+                    onOpenQualitySheet = { showQualitySheet = true },
+                    onOpenBlackScreenAudio = { enterBlackScreenAudio() },
+                    onLockScreen = {
+                        if (usingExo) screenLocked = true
+                        else showToast("Lock active in video player")
+                    },
+                    onEnterPip = { enterPipModeNow() },
+                    onShare = {
+                        val title = if (usingExo) playbackState.currentItem?.title.orEmpty() else webState.videoTitle.ifBlank { webState.pageTitle }
+                        val url = if (usingExo) playbackState.currentItem?.shareUrl.orEmpty() else webState.currentUrl
+                        ShareCopyActions.shareVideo(this@MainActivity, title, url)
+                    },
+                    onCopyLink = {
+                        val url = if (usingExo) playbackState.currentItem?.shareUrl.orEmpty() else webState.currentUrl
+                        if (ShareCopyActions.copyLink(this@MainActivity, url)) {
+                            showToast("Link copied to clipboard")
+                        }
+                    },
+                    onDismiss = { showPremiumTools = false }
+                )
+            }
+
+            // ─── 7. QUALITY & DATA SAVER SHEET ───
             if (showQualitySheet && !inPip) {
                 QualitySheet(
                     selectedQuality = selectedQuality,

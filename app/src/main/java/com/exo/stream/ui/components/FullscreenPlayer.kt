@@ -41,7 +41,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,6 +88,9 @@ fun FullscreenPlayer(
     dataSaverEnabled: Boolean,
     isFullscreenLandscape: Boolean,
     inPipMode: Boolean = false,
+    screenLocked: Boolean = false,
+    onToggleLock: () -> Unit = {},
+    onOpenPremiumTools: () -> Unit = {},
     videoSurface: @Composable () -> Unit,
     onMinimize: () -> Unit,
     onEnterPip: () -> Unit,
@@ -107,6 +112,7 @@ fun FullscreenPlayer(
     val item = playbackState.currentItem ?: return
     var controlsVisible by remember { mutableStateOf(true) }
     var showZoomHud by remember { mutableStateOf(false) }
+    var unlockPillVisible by remember { mutableStateOf(true) }
     var currentZoom by remember(item.id) { mutableFloatStateOf(1f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
@@ -115,6 +121,13 @@ fun FullscreenPlayer(
         if (controlsVisible && playbackState.isPlaying && !showZoomHud) {
             delay(4_000L)
             controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(screenLocked, unlockPillVisible) {
+        if (screenLocked && unlockPillVisible) {
+            delay(3_000L)
+            unlockPillVisible = false
         }
     }
 
@@ -173,14 +186,19 @@ fun FullscreenPlayer(
                         )
                     }
                 }
-                .pointerInput(item.id, inPipMode) {
+                .pointerInput(item.id, inPipMode, screenLocked) {
                     if (!inPipMode) {
                         detectTapGestures(
-                            onTap = { controlsVisible = !controlsVisible },
+                            onTap = {
+                                if (screenLocked) unlockPillVisible = true
+                                else controlsVisible = !controlsVisible
+                            },
                             onDoubleTap = { offset ->
-                                if (offset.x < size.width / 2f) onSeekBack10()
-                                else onSeekForward10()
-                                controlsVisible = true
+                                if (!screenLocked) {
+                                    if (offset.x < size.width / 2f) onSeekBack10()
+                                    else onSeekForward10()
+                                    controlsVisible = true
+                                }
                             }
                         )
                     }
@@ -188,14 +206,31 @@ fun FullscreenPlayer(
         ) {
             ZoomableVideoContainer(
                 modifier = Modifier.fillMaxSize(),
-                enabled = !inPipMode,
+                enabled = !inPipMode && !screenLocked,
                 maxScale = 8f,
                 resetKey = if (inPipMode) "pip" else item.id,
-                showZoomHud = showZoomHud && !inPipMode,
+                showZoomHud = showZoomHud && !inPipMode && !screenLocked,
                 onZoomHudDismiss = { showZoomHud = false },
                 onZoomChanged = { currentZoom = it }
             ) {
                 videoSurface()
+            }
+
+            if (screenLocked && !inPipMode && unlockPillVisible) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 24.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color.Black.copy(alpha = 0.82f))
+                        .clickable { onToggleLock() }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.LockOpen, "Unlock screen", tint = ExoColors.Gold, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tap to Unlock", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
 
             if (!inPipMode && playbackState.isBuffering && playbackState.errorMessage == null) {
@@ -226,7 +261,7 @@ fun FullscreenPlayer(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible && !inPipMode,
+                visible = controlsVisible && !inPipMode && !screenLocked,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()
@@ -269,6 +304,14 @@ fun FullscreenPlayer(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(onClick = onOpenPremiumTools) {
+                            Icon(
+                                imageVector = Icons.Default.Speed,
+                                contentDescription = "Premium Controls (Speed, Sleep, Loop, Lock)",
+                                tint = ExoColors.Gold,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                         IconButton(onClick = { showZoomHud = !showZoomHud }) {
                             Icon(
                                 imageVector = Icons.Default.ZoomIn,
@@ -445,6 +488,7 @@ fun FullscreenPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PlayerActionChip(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
+                            PlayerActionChip(Icons.Default.Speed, "Premium", ExoColors.Gold, onOpenPremiumTools)
                             PlayerActionChip(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
                             PlayerActionChip(Icons.Default.Share, "Share", Color.White) { onShare(item) }
                             PlayerActionChip(Icons.Default.ContentCopy, "Copy Link", Color.White) { onCopyLink(item) }

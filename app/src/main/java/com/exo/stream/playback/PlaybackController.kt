@@ -44,7 +44,9 @@ data class PlaybackUiState(
     val videoHeight: Int = 9,
     val audioSessionId: Int = -1,
     val errorMessage: String? = null,
-    val volume: Float = 1.0f
+    val volume: Float = 1.0f,
+    val playbackSpeed: Float = 1.0f,
+    val repeatMode: Int = 0 // 0 = Off, 1 = Loop One, 2 = Repeat All
 ) {
     val hasPrev: Boolean get() = queueIndex > 0
     val hasNext: Boolean get() = queueIndex in 0 until queue.lastIndex
@@ -271,6 +273,22 @@ class PlaybackController(
         val clean = volume.coerceIn(0f, 1f)
         exoPlayer?.volume = clean
         _state.value = _state.value.copy(volume = clean)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clean = speed.coerceIn(0.25f, 4.0f)
+        exoPlayer?.setPlaybackSpeed(clean)
+        _state.value = _state.value.copy(playbackSpeed = clean)
+    }
+
+    fun cycleRepeatMode() {
+        val next = (_state.value.repeatMode + 1) % 3
+        exoPlayer?.repeatMode = when (next) {
+            1 -> Player.REPEAT_MODE_ONE
+            2 -> Player.REPEAT_MODE_ALL
+            else -> Player.REPEAT_MODE_OFF
+        }
+        _state.value = _state.value.copy(repeatMode = next)
     }
 
     fun applyQualitySettings() {
