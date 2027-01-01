@@ -882,6 +882,7 @@ class MainActivity : ComponentActivity() {
                                     .show(WindowInsetsCompat.Type.systemBars())
                                 activeTabState.value = AppTab.HOME
                             },
+                            onOpenDownloads = { activeTabState.value = AppTab.DOWNLOADS },
                             onOpenBlackScreenAudio = { enterBlackScreenAudio() },
                             onOpenPremiumTools = { showPremiumTools = true },
                             onShare = { t, u -> ShareCopyActions.shareVideo(this@MainActivity, t, u) },

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Home
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,6 +87,7 @@ fun WebStreamScreen(
     onEnterFullscreen: () -> Unit,
     onExitLandscape: () -> Unit = {},
     onExitToHome: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     onOpenBlackScreenAudio: () -> Unit,
     onOpenPremiumTools: () -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
@@ -157,8 +161,115 @@ fun WebStreamScreen(
                 )
             }
 
+            // ─── BRANDED DARK OFFLINE / ERROR SCREEN (Replaces Android's white "Web page not available"!) ───
+            if (webState.hasLoadError && !inPipMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF07070A))
+                        .padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            ExoColors.Accent.copy(alpha = 0.22f),
+                                            ExoColors.Cyan.copy(alpha = 0.22f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, ExoColors.Cyan.copy(alpha = 0.45f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WifiOff,
+                                contentDescription = "Offline",
+                                tint = ExoColors.Cyan,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        Text(
+                            text = "✰ĖӾØ✰",
+                            color = ExoColors.Cyan.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        )
+                        Text(
+                            text = webState.errorTitle.ifBlank { "Internet connection nahi hai" },
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = webState.errorMessage.ifBlank {
+                                "Mobile data ya Wi-Fi ON karke Retry dabao. Tab tak Saved tab se offline videos dekh sakte ho."
+                            },
+                            color = ExoColors.TextSecondary,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 19.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(ExoColors.Accent, Color(0xFFFF6B35))
+                                    )
+                                )
+                                .clickable { controller.retryLastUrl() }
+                                .padding(horizontal = 28.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Refresh, "Retry", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(ExoColors.SurfaceElevated)
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                                    .clickable(onClick = onOpenDownloads)
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Download, "Saved", tint = ExoColors.Cyan, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Saved Videos", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(ExoColors.SurfaceElevated)
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                                    .clickable(onClick = onExitToHome)
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Home, "Home", tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Home", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
             // ─── ROTATED / LANDSCAPE FULLSCREEN HUD (ALWAYS has Home, Exit, Controls & BigProgressBar!) ───
-            if (isCleanLandscape && !inPipMode) {
+            if (isCleanLandscape && !inPipMode && !webState.hasLoadError) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = landscapeOverlayVisible,
                     enter = fadeIn(),

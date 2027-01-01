@@ -3,12 +3,15 @@ package com.exo.stream.webview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -37,7 +40,11 @@ data class WebPlaybackState(
     val isWatchPage: Boolean = false,
     val volume: Float = 1.0f,
     val playbackSpeed: Float = 1.0f,
-    val loopEnabled: Boolean = false
+    val loopEnabled: Boolean = false,
+    val hasLoadError: Boolean = false,
+    val errorTitle: String = "",
+    val errorMessage: String = "",
+    val failedUrl: String = ""
 )
 
 /**
@@ -250,17 +257,25 @@ class HybridWebPlayerController(
 
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    if (url == "about:blank") return
                     val u = url ?: _state.value.currentUrl
                     _state.value = _state.value.copy(
                         currentUrl = u,
                         isLoading = true,
                         canGoBack = view?.canGoBack() ?: false,
                         canGoForward = view?.canGoForward() ?: false,
-                        isWatchPage = checkIsWatchPage(u)
+                        isWatchPage = checkIsWatchPage(u),
+                        hasLoadError = false,
+                        errorTitle = "",
+                        errorMessage = ""
                     )
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    if (url == "about:blank") {
+                        _state.value = _state.value.copy(isLoading = false)
+                        return
+                    }
                     runCatching { CookieManager.getInstance().flush() }
                     val signedIn = checkAuthCookies()
                     if (signedIn && !_state.value.isSignedIn) {
@@ -279,6 +294,45 @@ class HybridWebPlayerController(
                     view?.evaluateJavascript("window.__exoAdBlockEnabled = ${adBlockEnabled};", null)
                     view?.evaluateJavascript(TELEMETRY_JS, null)
                     applyCleanCssIfNeeded()
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame != true) return
+                    val failing = request.url?.toString().orEmpty()
+                    if (failing == "about:blank") return
+                    val desc = error?.description?.toString().orEmpty()
+                    val code = error?.errorCode ?: 0
+                    val isOffline = code == ERROR_HOST_LOOKUP ||
+                        code == ERROR_CONNECT ||
+                        code == ERROR_TIMEOUT ||
+                        desc.contains("ERR_NAME_NOT_RESOLVED", ignoreCase = true) ||
+                        desc.contains("ERR_INTERNET_DISCONNECTED", ignoreCase = true) ||
+                        desc.contains("ERR_ADDRESS_UNREACHABLE", ignoreCase = true) ||
+                        desc.contains("ERR_CONNECTION", ignoreCase = true) ||
+                        !isNetworkAvailable()
+
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        hasLoadError = true,
+                        failedUrl = failing.ifBlank { _state.value.currentUrl },
+                        errorTitle = if (isOffline) "Internet connection nahi hai" else "Stream load nahi ho paaya",
+                        errorMessage = if (isOffline) {
+                            "Mobile data ya Wi-Fi ON karke Retry dabao. Tab tak Saved tab se offline videos dekh sakte ho."
+                        } else {
+                            "Network response slow ya unavailable hai. Retry dabakar dobara koshish karo."
+                        }
+                    )
+                    // Replace Android's default white "Web page not available" page immediately
+                    post {
+                        runCatching {
+                            view?.stopLoading()
+                            view?.loadUrl("about:blank")
+                        }
+                    }
                 }
 
                 override fun shouldInterceptRequest(
@@ -341,10 +395,55 @@ class HybridWebPlayerController(
         }
     }
 
+    fun isNetworkAvailable(): Boolean {
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(true)
+    }
+
+    private fun showOfflineError(targetUrl: String) {
+        _state.value = _state.value.copy(
+            isLoading = false,
+            hasLoadError = true,
+            failedUrl = targetUrl.takeIf { it.isNotBlank() && it != "about:blank" } ?: _state.value.currentUrl,
+            errorTitle = "Internet connection nahi hai",
+            errorMessage = "Mobile data ya Wi-Fi ON karke Retry dabao. Tab tak Saved tab se offline videos dekh sakte ho."
+        )
+        webView.post {
+            runCatching {
+                webView.stopLoading()
+                webView.loadUrl("about:blank")
+            }
+        }
+    }
+
     fun loadUrl(url: String, resumePositionMs: Long = 0L) {
         pendingResumeSec = if (resumePositionMs >= 3_000L) resumePositionMs / 1000.0 else 0.0
         userExplicitlyPaused = false
+        if (!isNetworkAvailable() && (url.startsWith("http://") || url.startsWith("https://"))) {
+            showOfflineError(url)
+            return
+        }
+        _state.value = _state.value.copy(
+            hasLoadError = false,
+            errorTitle = "",
+            errorMessage = "",
+            failedUrl = ""
+        )
         webView.loadUrl(url)
+    }
+
+    fun retryLastUrl() {
+        val target = _state.value.failedUrl
+            .ifBlank { _state.value.currentUrl }
+            .takeIf { it.isNotBlank() && it != "about:blank" }
+            ?: "https://m.youtube.com/"
+        loadUrl(target)
     }
 
     fun openGoogleSignIn() {
@@ -594,7 +693,13 @@ class HybridWebPlayerController(
     }
 
     fun reload() {
-        webView.reload()
+        if (_state.value.hasLoadError || webView.url == "about:blank") {
+            retryLastUrl()
+        } else if (!isNetworkAvailable()) {
+            showOfflineError(_state.value.currentUrl)
+        } else {
+            webView.reload()
+        }
     }
 
     fun setBackgroundAudioEnabled(enabled: Boolean) {
@@ -742,7 +847,7 @@ class HybridWebPlayerController(
                                 '#player-container-id, .player-container.sticky-player, ytm-watch #player-container-id, ytm-watch .player-container { top: 0 !important; z-index: 60 !important; background: #000 !important; }',
                                 'ytm-watch, #page-manager, ytm-browse { margin-top: 0 !important; }',
                                 // Hide ONLY Like, Dislike, Subscribe, Channel Logo/Owner Row & ALL Comments (including modern 2026 carousel teasers!)
-                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comments-entry-point-simple-box-renderer, ytm-comment-section-renderer, ytm-comment-thread-renderer, ytm-video-metadata-carousel-view-model, ytm-item-section-renderer[section-identifier*="comment"], ytm-engagement-panel-section-list-renderer[target-id*="comment"], [section-identifier="comment-item-section"], #comments, ytm-channel-thumbnail-with-link-renderer, .channel-thumbnail-icon, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
+                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, ytm-comments-entry-point-renderer, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comments-entry-point-simple-box-renderer, ytm-comments-header-renderer, ytm-comment-teaser-renderer, ytm-comment-section-renderer, ytm-comment-thread-renderer, ytm-video-metadata-carousel-view-model, ytm-item-section-renderer[section-identifier*="comment"], ytm-engagement-panel-section-list-renderer[target-id*="comment"], [section-identifier="comment-item-section"], .comment-section-renderer, .comments-entry-point-teaser, .entry-point-teaser, .modern-entry-point, .teaser-content, #comments, ytm-channel-thumbnail-with-link-renderer, .channel-thumbnail-icon, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
                                 // Hide sponsored / promo / ad banner clutter in feed, search & player overlays
                                 'ytm-ad-slot-renderer, ad-slot-renderer, ytm-ad-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-compact-promoted-video-renderer, ytm-companion-ad-renderer, ytm-in-feed-ad-layout-renderer, ytm-search-pyv-renderer, ytm-promoted-sparkles-text-search-renderer, ytm-display-ad-renderer, ytm-banner-promo-renderer, ytm-statement-banner-renderer, ytm-brand-video-shelf-renderer, .ytp-ad-overlay-container, .ytp-ad-image-overlay, .ytp-ad-text-overlay, .ytm-paid-content-overlay-renderer { display: none !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
                                 // Clean ✰ĖӾØ✰ dark card look (zero layout breakage, zero white boxes!)
@@ -771,15 +876,32 @@ class HybridWebPlayerController(
                                 b.style.setProperty('display', 'none', 'important');
                             }
                         }
-                        // Hide modern 2026 "Comments <count>" cards & standalone "55K likes" metadata spans
-                        var commentCards = document.querySelectorAll('ytm-watch ytm-item-section-renderer, ytm-watch ytm-video-metadata-carousel-view-model, ytm-watch ytm-comments-entry-point-teaser-renderer, ytm-watch [class*="carousel"], ytm-watch [class*="comment"]');
-                        for (var c = 0; c < commentCards.length; c++) {
-                            var cc = commentCards[c];
-                            if (cc.offsetHeight > 0 && cc.offsetHeight < 420) {
-                                var ct = (cc.innerText || cc.textContent || '').trim().toLowerCase();
-                                if (/^comments\b/.test(ct) || /^top comments\b/.test(ct)) {
-                                    cc.style.setProperty('display', 'none', 'important');
+                        // Universal DOM walker: hide ANY "Comments <count>" / "Comments are turned off" card inside watch page
+                        var nodes = document.querySelectorAll('ytm-watch h2, ytm-watch h3, ytm-watch span, ytm-watch div, ytm-watch yt-formatted-string, ytm-watch a, ytm-watch button');
+                        for (var c = 0; c < nodes.length; c++) {
+                            var n = nodes[c];
+                            if (n.style.display === 'none' || n.children.length > 3) continue;
+                            var nt = (n.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                            if (nt === 'comments' || /^comments\s+[\d.,]+\s*[kmb]?$/.test(nt) || /^top comments/.test(nt) || nt.indexOf('comments are turned off') !== -1) {
+                                var target = n;
+                                var cur = n.parentElement;
+                                for (var step = 0; step < 7 && cur; step++) {
+                                    var tag = (cur.tagName || '').toLowerCase();
+                                    if (tag === 'body' || tag === 'ytm-watch' || tag === 'ytm-single-column-watch-next-results-renderer' || tag === 'ytm-app' || cur.id === 'below' || cur.id === 'page-manager') break;
+                                    if (cur.querySelector('h1, .slim-video-information-title, video, ytm-video-with-context-renderer, ytm-compact-video-renderer')) break;
+                                    if (cur.offsetHeight > 0 && cur.offsetHeight <= 260) {
+                                        target = cur;
+                                    } else if (cur.offsetHeight > 260) {
+                                        break;
+                                    }
+                                    cur = cur.parentElement;
                                 }
+                                target.style.setProperty('display', 'none', 'important');
+                                target.style.setProperty('visibility', 'hidden', 'important');
+                                target.style.setProperty('height', '0', 'important');
+                                target.style.setProperty('margin', '0', 'important');
+                                target.style.setProperty('padding', '0', 'important');
+                                target.style.setProperty('overflow', 'hidden', 'important');
                             }
                         }
                         var metaSpans = document.querySelectorAll('ytm-slim-video-metadata-section-renderer span, .slim-video-metadata-header span');
