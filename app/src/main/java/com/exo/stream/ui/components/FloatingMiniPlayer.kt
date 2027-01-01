@@ -134,7 +134,6 @@ fun FloatingMiniPlayer(
                     scaleY = miniScale
                     shape = RoundedCornerShape(14.dp / miniScale.coerceAtLeast(0.25f))
                     clip = true
-                    shadowElevation = 16f
                 }
                 .background(Color.Black),
             content = content

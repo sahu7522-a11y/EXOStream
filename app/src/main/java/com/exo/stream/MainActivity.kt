@@ -323,6 +323,11 @@ class MainActivity : ComponentActivity() {
             WindowCompat.getInsetsController(window, window.decorView)
                 .hide(WindowInsetsCompat.Type.systemBars())
             if (webTarget) {
+                if (isWebMiniFloatingState.value) {
+                    isWebMiniFloatingState.value = false
+                    webController.setMiniPlayerMode(false)
+                }
+                webController.setAudioOnlyMode(false)
                 if (webController.state.value.customFullscreenView != null) {
                     webController.exitFullscreenCustomView()
                 }
@@ -473,6 +478,7 @@ class MainActivity : ComponentActivity() {
             val hadCustomFs = webController.state.value.customFullscreenView != null
             isWebMiniFloatingState.value = false
             webController.setMiniPlayerMode(false)
+            webController.setAudioOnlyMode(false)
             activeTabState.value = AppTab.WEB
             playerDisplayModeState.value = PlayerDisplayMode.HIDDEN
             webController.setPipCssMode(true)

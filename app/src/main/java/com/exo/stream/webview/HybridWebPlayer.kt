@@ -197,7 +197,8 @@ class HybridWebPlayerController(
     private fun createConfiguredWebView(): ExoBackgroundWebView {
         return ExoBackgroundWebView(appContext).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Rely on manifest android:hardwareAccelerated="true"; explicit LAYER_TYPE_HARDWARE FBO
+            // causes solid-black video textures on MIUI/HyperOS during GPU scaling/mini-player/PiP.
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -659,6 +660,7 @@ class HybridWebPlayerController(
         val script = if (enabled) {
             """
             (function() {
+                window.__exoAudioOnly = true;
                 var id = '__exo_audio_only_style';
                 if (!document.getElementById(id)) {
                     var s = document.createElement('style');
@@ -676,8 +678,15 @@ class HybridWebPlayerController(
         } else {
             """
             (function() {
+                window.__exoAudioOnly = false;
                 var s = document.getElementById('__exo_audio_only_style');
                 if (s && s.parentNode) s.parentNode.removeChild(s);
+                var v = document.querySelector('video');
+                if (v) {
+                    v.style.removeProperty('opacity');
+                    v.style.removeProperty('pointer-events');
+                    v.style.visibility = 'visible';
+                }
             })();
             """.trimIndent()
         }
@@ -686,15 +695,19 @@ class HybridWebPlayerController(
 
     fun setMiniPlayerMode(enabled: Boolean) {
         miniCssActive = enabled
+        if (enabled) {
+            setAudioOnlyMode(false)
+        }
         webView.post {
-            if (enabled) {
-                webView.onResume()
-                webView.resumeTimers()
-                webView.evaluateJavascript(
-                    "(function(){window.__exoPipLockUntil=Date.now()+2000;var v=document.querySelector('video');if(v&&v.paused&&!v.ended&&!window.__exoUserPaused){v.play().catch(function(){});}})();",
-                    null
-                )
+            webView.onResume()
+            webView.resumeTimers()
+            webView.postInvalidate()
+            val repaintJs = if (enabled) {
+                "(function(){window.__exoPipLockUntil=Date.now()+2200;window.__exoAudioOnly=false;var v=document.querySelector('video');if(v){v.style.visibility='visible';v.style.removeProperty('opacity');if(v.paused&&!v.ended&&!window.__exoUserPaused){v.play().catch(function(){});}v.style.transform='translateZ(0)';setTimeout(function(){v.style.removeProperty('transform');},80);}})();"
+            } else {
+                "(function(){window.__exoAudioOnly=false;var v=document.querySelector('video');if(v){v.style.visibility='visible';v.style.removeProperty('opacity');v.style.transform='translateZ(0)';setTimeout(function(){v.style.removeProperty('transform');},80);}})();"
             }
+            webView.evaluateJavascript(repaintJs, null)
         }
         applyCleanCssIfNeeded()
     }
@@ -1040,6 +1053,10 @@ class HybridWebPlayerController(
                         }
                         if (document.title && /youtube/i.test(document.title)) {
                             document.title = document.title.replace(/\s*[-|•]\s*YouTube/gi, '').trim() || '✰ĖӾØ✰';
+                        }
+                        if (!window.__exoAudioOnly) {
+                            var ao = document.getElementById('__exo_audio_only_style');
+                            if (ao && ao.parentNode) ao.parentNode.removeChild(ao);
                         }
                         // Hide any Like / Dislike / Subscribe buttons YouTube re-renders dynamically
                         var btns = document.querySelectorAll('ytm-slim-video-metadata-section-renderer button, ytm-slim-video-action-bar-renderer button, ytm-watch button');
