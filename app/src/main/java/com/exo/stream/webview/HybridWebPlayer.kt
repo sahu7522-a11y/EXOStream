@@ -55,8 +55,11 @@ class ExoBackgroundWebView(context: Context) : WebView(context) {
     @Volatile
     var keepPlayingInBackground: Boolean = true
 
+    @Volatile
+    var inPipMode: Boolean = false
+
     override fun onWindowVisibilityChanged(visibility: Int) {
-        if (keepPlayingInBackground && (visibility == View.GONE || visibility == View.INVISIBLE)) {
+        if ((keepPlayingInBackground || inPipMode) && (visibility == View.GONE || visibility == View.INVISIBLE)) {
             super.onWindowVisibilityChanged(View.VISIBLE)
         } else {
             super.onWindowVisibilityChanged(visibility)
@@ -64,10 +67,18 @@ class ExoBackgroundWebView(context: Context) : WebView(context) {
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        if (keepPlayingInBackground && (visibility == View.GONE || visibility == View.INVISIBLE)) {
+        if ((keepPlayingInBackground || inPipMode) && (visibility == View.GONE || visibility == View.INVISIBLE)) {
             super.onVisibilityChanged(changedView, View.VISIBLE)
         } else {
             super.onVisibilityChanged(changedView, visibility)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if (inPipMode && !hasWindowFocus) {
+            super.onWindowFocusChanged(true)
+        } else {
+            super.onWindowFocusChanged(hasWindowFocus)
         }
     }
 }
@@ -489,10 +500,11 @@ class HybridWebPlayerController(
                 if (v) {
                     if (v.paused) {
                         window.__exoUserPaused = false;
-                        v.play();
+                        v.play().catch(function(){});
                     } else {
                         window.__exoUserPaused = true;
-                        v.pause();
+                        var p = window.__exoOrigPause || v.pause;
+                        p.call(v);
                     }
                 }
             })();
@@ -502,12 +514,23 @@ class HybridWebPlayerController(
         userExplicitlyPaused = !userExplicitlyPaused
     }
 
+    fun armPipGuard(durationMs: Long = 3500L) {
+        webView.inPipMode = true
+        webView.onResume()
+        webView.resumeTimers()
+        webView.evaluateJavascript(
+            "(function(){window.__exoPipLockUntil=Date.now()+$durationMs;window.__exoInPip=true;window.__exoUserPaused=false;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.play().catch(function(){});}})();",
+            null
+        )
+    }
+
     fun ensurePlayingForPip() {
+        webView.inPipMode = true
         webView.onResume()
         webView.resumeTimers()
         if (!userExplicitlyPaused) {
             webView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.play().catch(function(){});}})();",
+                "(function(){window.__exoInPip=true;window.__exoPipLockUntil=Math.max(window.__exoPipLockUntil||0,Date.now()+2000);var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.play().catch(function(){});}})();",
                 null
             )
         }
@@ -563,7 +586,7 @@ class HybridWebPlayerController(
     fun pause() {
         userExplicitlyPaused = true
         webView.evaluateJavascript(
-            "(function(){var v=document.querySelector('video');if(v){window.__exoUserPaused=true;v.pause();}})();",
+            "(function(){var v=document.querySelector('video');if(v){window.__exoUserPaused=true;var p=window.__exoOrigPause||v.pause;p.call(v);}})();",
             null
         )
     }
@@ -595,6 +618,15 @@ class HybridWebPlayerController(
      */
     fun setPipCssMode(enabled: Boolean) {
         pipCssActive = enabled
+        webView.inPipMode = enabled
+        webView.post {
+            val js = if (enabled) {
+                "(function(){window.__exoInPip=true;window.__exoPipLockUntil=Date.now()+3500;window.__exoUserPaused=false;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.play().catch(function(){});}})();"
+            } else {
+                "(function(){window.__exoInPip=false;window.__exoPipLockUntil=0;})();"
+            }
+            webView.evaluateJavascript(js, null)
+        }
         applyCleanCssIfNeeded()
     }
 
@@ -812,6 +844,28 @@ class HybridWebPlayerController(
                 if (window.__exoInjected) return;
                 window.__exoInjected = true;
                 window.__exoUserPaused = false;
+                window.__exoInPip = false;
+                window.__exoPipLockUntil = 0;
+
+                // Block automatic YouTube / Chromium pause() during PiP entry & while floating in PiP
+                try {
+                    if (!window.__exoOrigPause && typeof HTMLMediaElement !== 'undefined') {
+                        window.__exoOrigPause = HTMLMediaElement.prototype.pause;
+                        HTMLMediaElement.prototype.pause = function() {
+                            if ((window.__exoInPip || Date.now() < (window.__exoPipLockUntil || 0)) && !window.__exoUserPaused) {
+                                return;
+                            }
+                            return window.__exoOrigPause.apply(this, arguments);
+                        };
+                    }
+                    ['blur', 'freeze', 'fullscreenchange', 'webkitfullscreenchange'].forEach(function(evt) {
+                        window.addEventListener(evt, function(e) {
+                            if (window.__exoInPip || Date.now() < (window.__exoPipLockUntil || 0)) {
+                                e.stopImmediatePropagation();
+                            }
+                        }, true);
+                    });
+                } catch(e) {}
 
                 // Keep video audio alive on visibility changes inside mobile browsers & MIUI/HyperOS
                 try {
@@ -952,6 +1006,9 @@ class HybridWebPlayerController(
                             v.muted = false;
                         }
                         if (v) {
+                            if ((window.__exoInPip || Date.now() < (window.__exoPipLockUntil || 0)) && !window.__exoUserPaused && v.paused && !v.ended) {
+                                v.play().catch(function(){});
+                            }
                             var playing = !v.paused && !v.ended && v.readyState > 1;
                             window.ExoBridge.postVideoState(
                                 location.href || '',

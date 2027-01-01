@@ -137,9 +137,7 @@ class MainActivity : ComponentActivity() {
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val webActive = activeTabState.value == AppTab.WEB &&
-                playerDisplayModeState.value != PlayerDisplayMode.EXPANDED &&
-                webController.state.value.isVideoPlaying
+            val webActive = isWebPipTarget()
             when (intent?.action) {
                 ACTION_PIP_PLAY_PAUSE -> {
                     if (webActive || app.playbackController.state.value.currentItem == null) {
@@ -285,13 +283,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.exo.stream.playback.WebAudioKeepAliveService.stop(this)
+        if (!isInPictureInPictureMode) {
+            webController.setPipCssMode(false)
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        val webTarget = isWebPipTarget()
+        if (webTarget && webController.state.value.isVideoPlaying && app.preferences.autoPipEnabled.value) {
+            webController.armPipGuard(3500L)
+        }
         if (app.preferences.backgroundAudioEnabled.value) {
             webController.keepAliveInBackground()
-            if (isWebPipTarget() && webController.state.value.isVideoPlaying) {
+            if (webTarget && webController.state.value.isVideoPlaying) {
                 com.exo.stream.playback.WebAudioKeepAliveService.start(
                     this,
                     webController.state.value.videoTitle.ifBlank { webController.state.value.pageTitle }
@@ -316,9 +321,10 @@ class MainActivity : ComponentActivity() {
                 }
                 webController.setPipCssMode(true)
                 webController.ensurePlayingForPip()
-                // Retry play after Chromium's async onHideCustomView finishes (MIUI/HyperOS fix)
-                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 180L)
-                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 450L)
+                // Retry play after Chromium's async onHideCustomView / focus loss finishes
+                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 150L)
+                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 400L)
+                window.decorView.postDelayed({ if (isInPictureInPictureMode) webController.ensurePlayingForPip() }, 900L)
             }
         } else {
             webController.setPipCssMode(false)
