@@ -739,7 +739,25 @@ class HybridWebPlayerController(
             (function() {
                 var s = document.getElementById('__exo_clean_cinema_style');
                 if (s && s.parentNode) s.parentNode.removeChild(s);
-                window.dispatchEvent(new Event('resize'));
+                var resetEls = document.querySelectorAll('video, .html5-video-container, #movie_player, .html5-video-player, #player-container-id, .player-container, #player');
+                for (var i = 0; i < resetEls.length; i++) {
+                    var el = resetEls[i];
+                    el.style.removeProperty('width');
+                    el.style.removeProperty('height');
+                    el.style.removeProperty('max-width');
+                    el.style.removeProperty('max-height');
+                    el.style.removeProperty('top');
+                    el.style.removeProperty('left');
+                    el.style.removeProperty('inset');
+                    el.style.removeProperty('position');
+                    el.style.removeProperty('transform');
+                }
+                var fireResize = function() {
+                    try { window.dispatchEvent(new Event('resize')); } catch(e) {}
+                };
+                fireResize();
+                setTimeout(fireResize, 120);
+                setTimeout(fireResize, 350);
             })();
             """.trimIndent()
         }
@@ -1001,7 +1019,7 @@ class HybridWebPlayerController(
                                 '#player-container-id, .player-container.sticky-player, ytm-watch #player-container-id, ytm-watch .player-container { top: 0 !important; z-index: 60 !important; background: #000 !important; }',
                                 'ytm-watch, #page-manager, ytm-browse { margin-top: 0 !important; }',
                                 // Hide ONLY Like, Dislike, Subscribe, Channel Logo/Owner Row & ALL Comments (including modern 2026 carousel teasers!)
-                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, ytm-comments-entry-point-renderer, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comments-entry-point-simple-box-renderer, ytm-comments-header-renderer, ytm-comment-teaser-renderer, ytm-comment-section-renderer, ytm-comment-thread-renderer, ytm-video-metadata-carousel-view-model, ytm-item-section-renderer[section-identifier*="comment"], ytm-engagement-panel-section-list-renderer[target-id*="comment"], [section-identifier="comment-item-section"], .comment-section-renderer, .comments-entry-point-teaser, .entry-point-teaser, .modern-entry-point, .teaser-content, #comments, ytm-channel-thumbnail-with-link-renderer, .channel-thumbnail-icon, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
+                                'ytm-slim-owner-renderer, ytm-subscribe-button-renderer, .slim-owner-icon-and-title, .slim-owner-profile-icon, segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, ytm-comments-entry-point-renderer, ytm-comments-entry-point-header-renderer, ytm-comments-entry-point-teaser-renderer, ytm-comments-entry-point-simple-box-renderer, ytm-comments-header-renderer, ytm-comment-teaser-renderer, ytm-comment-section-renderer, ytm-comment-thread-renderer, ytm-video-metadata-carousel-view-model, ytm-item-section-renderer[section-identifier*="comment"], ytm-engagement-panel-section-list-renderer[target-id*="comment"], [section-identifier="comment-item-section"], .comment-section-renderer, .comments-entry-point-teaser, .entry-point-teaser, .modern-entry-point, .teaser-content, #comments, ytm-channel-thumbnail-with-link-renderer, ytm-media-channel-thumbnail-renderer, .channel-thumbnail-icon, .media-item-metadata-channel-logo, decorated-avatar-view-model, yt-avatar-shape, .ytm-media-item-metadata-channel-logo, img[src*="yt3.ggpht.com"], img[src*="yt3.googleusercontent.com"] { display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; max-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
                                 // Hide sponsored / promo / ad banner clutter in feed, search & player overlays
                                 'ytm-ad-slot-renderer, ad-slot-renderer, ytm-ad-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-compact-promoted-video-renderer, ytm-companion-ad-renderer, ytm-in-feed-ad-layout-renderer, ytm-search-pyv-renderer, ytm-promoted-sparkles-text-search-renderer, ytm-display-ad-renderer, ytm-banner-promo-renderer, ytm-statement-banner-renderer, ytm-brand-video-shelf-renderer, .ytp-ad-overlay-container, .ytp-ad-image-overlay, .ytp-ad-text-overlay, .ytm-paid-content-overlay-renderer { display: none !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; pointer-events: none !important; }',
                                 // Clean ✰ĖӾØ✰ dark card look (zero layout breakage, zero white boxes!)
@@ -1065,7 +1083,7 @@ class HybridWebPlayerController(
                             var sp = metaSpans[sIdx];
                             if (sp.children.length === 0) {
                                 var stxt = (sp.textContent || '').trim().toLowerCase();
-                                if (/^\d+([.,]\d+)?\s*[kmb]?\s*likes?$/.test(stxt)) {
+                                if (/^\d+([.,]\d+)?\s*(k|m|b|lakh|lakhs|cr|crore|crores)?\s*likes?$/.test(stxt)) {
                                     sp.style.setProperty('display', 'none', 'important');
                                 }
                             }
@@ -1079,7 +1097,7 @@ class HybridWebPlayerController(
                             if (m) {
                                 var r = parseInt(m[1], 10), g = parseInt(m[2], 10), bl = parseInt(m[3], 10);
                                 var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
-                                if (a > 0.5 && r > 205 && g > 205 && bl > 205) {
+                                if (a > 0.5 && r > 180 && g > 180 && bl > 180) {
                                     el.style.setProperty('background-color', '#12121A', 'important');
                                     el.style.setProperty('color', '#F5F5F7', 'important');
                                 }
