@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
@@ -633,15 +634,19 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Attach visualizer engine when Black-Screen Audio Mode is active
+        // Attach visualizer engine + audio-only frame blanking when On-the-go Audio Mode is active
         LaunchedEffect(showBlackScreenAudio, playbackState.isPlaying, playbackState.audioSessionId, webState.isVideoPlaying, playerDisplayMode) {
             if (showBlackScreenAudio) {
                 val usingExo = playbackState.currentItem != null && playerDisplayMode != PlayerDisplayMode.HIDDEN
                 val isPlaying = if (usingExo) playbackState.isPlaying else webState.isVideoPlaying
                 val sessionId = if (usingExo) playbackState.audioSessionId else -1
                 app.visualizerEngine.attach(sessionId, isPlaying)
+                if (!usingExo) {
+                    webController.setAudioOnlyMode(true)
+                }
             } else {
                 app.visualizerEngine.release()
+                webController.setAudioOnlyMode(false)
             }
         }
 
@@ -1237,7 +1242,7 @@ class MainActivity : ComponentActivity() {
                                     Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                                 IconButton(onClick = { enterBlackScreenAudio() }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Default.Bedtime, "Audio Mode", tint = ExoColors.Cyan, modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Default.Headphones, "On-the-go", tint = ExoColors.Cyan, modifier = Modifier.size(19.dp))
                                 }
                                 IconButton(onClick = { enterPipModeNow() }, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Default.PictureInPictureAlt, "PiP", tint = ExoColors.Accent, modifier = Modifier.size(20.dp))
@@ -1341,6 +1346,12 @@ class MainActivity : ComponentActivity() {
                     isPlaying = if (usingExo) playbackState.isPlaying else webState.isVideoPlaying,
                     visualizerLevels = visualizerLevels,
                     volume = if (usingExo) playbackState.volume else webState.volume,
+                    positionMs = if (usingExo) playbackState.positionMs else webState.positionMs,
+                    durationMs = if (usingExo) playbackState.durationMs else webState.durationMs,
+                    onSeekTo = { targetMs ->
+                        if (usingExo) app.playbackController.seekTo(targetMs)
+                        else webController.seekToMs(targetMs)
+                    },
                     onVolumeChange = { vol ->
                         if (usingExo) app.playbackController.setVolume(vol)
                         else webController.setVideoVolume(vol)

@@ -25,7 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -65,9 +65,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * True AMOLED Black-Screen Audio Mode with a live reactive audio visualizer,
- * clean 200% digital volume boost, clock, and full playback controls.
- * Uses a responsive non-overlapping Column layout for BOTH portrait AND landscape!
+ * ✰ĖӾØ✰ "On-the-go" Audio-Only Mode with live reactive audio visualizer,
+ * scrubbable progress bar, big easy controls, clean 200% volume boost, and AMOLED dim mode.
+ * Responsive non-overlapping Column layout for BOTH portrait AND landscape!
  */
 @Composable
 fun BlackScreenAudioMode(
@@ -76,6 +76,9 @@ fun BlackScreenAudioMode(
     isPlaying: Boolean,
     visualizerLevels: List<Float>,
     volume: Float,
+    positionMs: Long = 0L,
+    durationMs: Long = 0L,
+    onSeekTo: (Long) -> Unit = {},
     onVolumeChange: (Float) -> Unit,
     onPlayPause: () -> Unit,
     onSeekBack: () -> Unit,
@@ -114,18 +117,18 @@ fun BlackScreenAudioMode(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Default.GraphicEq,
+                    imageVector = Icons.Default.Headphones,
                     contentDescription = null,
-                    tint = ExoColors.Cyan.copy(alpha = 0.85f),
+                    tint = ExoColors.Cyan.copy(alpha = 0.9f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "CLEAN AUDIO MODE",
-                    color = ExoColors.Cyan.copy(alpha = 0.85f),
+                    text = "ON-THE-GO • AUDIO ONLY",
+                    color = ExoColors.Cyan.copy(alpha = 0.9f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    letterSpacing = 1.1.sp
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -237,7 +240,17 @@ fun BlackScreenAudioMode(
             }
 
             if (!controlsDimmed) {
-                Spacer(Modifier.height(if (isLandscape) 10.dp else 22.dp))
+                if (durationMs > 0L) {
+                    Spacer(Modifier.height(if (isLandscape) 6.dp else 14.dp))
+                    BigProgressBar(
+                        positionMs = positionMs,
+                        bufferedPositionMs = positionMs,
+                        durationMs = durationMs,
+                        onSeekTo = onSeekTo,
+                        modifier = Modifier.fillMaxWidth(if (isLandscape) 0.78f else 1f)
+                    )
+                }
+                Spacer(Modifier.height(if (isLandscape) 8.dp else 18.dp))
 
                 // Transport controls
                 Row(

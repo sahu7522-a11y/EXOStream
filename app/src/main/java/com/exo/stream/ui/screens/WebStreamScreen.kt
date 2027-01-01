@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -334,7 +335,7 @@ fun WebStreamScreen(
                                 Icon(Icons.Default.ZoomIn, "8× Zoom", tint = if (showZoomHud) ExoColors.Cyan else Color.White, modifier = Modifier.size(20.dp))
                             }
                             IconButton(onClick = onOpenBlackScreenAudio, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Default.Bedtime, "Audio Mode", tint = ExoColors.Cyan, modifier = Modifier.size(19.dp))
+                                Icon(Icons.Default.Headphones, "On-the-go", tint = ExoColors.Cyan, modifier = Modifier.size(19.dp))
                             }
                             IconButton(onClick = onEnterPip, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Default.PictureInPictureAlt, "PiP", tint = ExoColors.Accent, modifier = Modifier.size(20.dp))
@@ -445,15 +446,40 @@ fun WebStreamScreen(
                     .fillMaxWidth()
                     .background(Color(0xFF0A0A0F))
             ) {
-                // Slim right-aligned toggle strip (24dp) — zero duplicate timestamp or progress bar!
+                // Slim bottom strip (28dp): one-tap On-the-go audio-only pill + collapsible Tools pill!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(24.dp)
+                        .height(28.dp)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
+                    if (webState.isWatchPage || webState.isVideoPlaying) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ExoColors.Cyan.copy(alpha = 0.16f))
+                                .border(0.6.dp, ExoColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenBlackScreenAudio)
+                                .padding(horizontal = 9.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Headphones,
+                                contentDescription = "On-the-go Audio Only",
+                                tint = ExoColors.Cyan,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "On-the-go",
+                                color = ExoColors.Cyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -511,7 +537,7 @@ fun WebStreamScreen(
                             WebControlPill(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
                             WebControlPill(Icons.Default.Fullscreen, "Full", Color.White, onEnterFullscreen)
                             WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
-                            WebControlPill(Icons.Default.Bedtime, "Audio", ExoColors.Cyan, onOpenBlackScreenAudio)
+                            WebControlPill(Icons.Default.Headphones, "On-the-go", ExoColors.Cyan, onOpenBlackScreenAudio)
                             WebControlPill(Icons.Default.Share, "Share", Color.White) {
                                 onShare(webState.videoTitle.ifBlank { webState.pageTitle }, webState.currentUrl)
                             }

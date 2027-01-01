@@ -630,6 +630,45 @@ class HybridWebPlayerController(
         applyCleanCssIfNeeded()
     }
 
+    /**
+     * One-tap "On-the-go" audio-only mode: hides video frame painting via opacity: 0
+     * (never display: none, which can pause audio on MIUI/HyperOS) and hints metadata preload
+     * so audio plays continuously with lower battery/GPU overhead.
+     */
+    fun setAudioOnlyMode(enabled: Boolean) {
+        if (enabled) {
+            webView.keepPlayingInBackground = true
+            webView.onResume()
+            webView.resumeTimers()
+        }
+        val script = if (enabled) {
+            """
+            (function() {
+                var id = '__exo_audio_only_style';
+                if (!document.getElementById(id)) {
+                    var s = document.createElement('style');
+                    s.id = id;
+                    s.textContent = 'video { opacity: 0 !important; pointer-events: none !important; }';
+                    (document.head || document.documentElement).appendChild(s);
+                }
+                var v = document.querySelector('video');
+                if (v) {
+                    v.preload = 'metadata';
+                    if (v.paused && !v.ended && !window.__exoUserPaused) v.play().catch(function(){});
+                }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function() {
+                var s = document.getElementById('__exo_audio_only_style');
+                if (s && s.parentNode) s.parentNode.removeChild(s);
+            })();
+            """.trimIndent()
+        }
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
+
     fun setCleanCinemaMode(enabled: Boolean) {
         if (cleanCinemaActive == enabled && !pipCssActive) return
         cleanCinemaActive = enabled
@@ -907,8 +946,10 @@ class HybridWebPlayerController(
                                 // Clean ✰ĖӾØ✰ dark card look (zero layout breakage, zero white boxes!)
                                 'ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer { background: #101016 !important; border-radius: 14px !important; margin-bottom: 10px !important; padding: 6px !important; overflow: hidden !important; }',
                                 'ytm-thumbnail-cover, .video-thumbnail-container-large, .video-thumbnail-img { border-radius: 10px !important; overflow: hidden !important; }',
-                                // Force dark theme on watch metadata, action bar, "Next:" playlist bar, and sheets (removes blinding white background!)
-                                'ytm-slim-video-metadata-section-renderer, .slim-video-metadata-header, ytm-slim-video-action-bar-renderer, .slim-video-action-bar-actions, ytm-item-section-renderer, .single-column-watch-next-modern-panels, ytm-playlist-panel-renderer, .playlist-panel-header, .watch-next-playlist-panel, ytm-single-column-watch-next-results-renderer, ytm-watch-next-secondary-results-renderer, #below, #secondary, .playlist-entrypoint, ytm-playlist-entrypoint-renderer, ytm-bottom-sheet-renderer, .modern-dialog-content, .engagement-panel-wrapper, ytm-engagement-panel-section-list-renderer, ytm-engagement-panel-title-header-renderer, [class*="playlist-panel"], [class*="playlist-bar"], [class*="bottom-sheet"] { background: #0C0C12 !important; background-color: #0C0C12 !important; color: #F5F5F7 !important; border-color: rgba(255,255,255,0.08) !important; }',
+                                // Force dark theme on watch metadata, action bar, "Next:" playlist bar, and Quality/Speed/Captions bottom sheets
+                                'ytm-slim-video-metadata-section-renderer, .slim-video-metadata-header, ytm-slim-video-action-bar-renderer, .slim-video-action-bar-actions, ytm-item-section-renderer, .single-column-watch-next-modern-panels, ytm-playlist-panel-renderer, .playlist-panel-header, .watch-next-playlist-panel, ytm-single-column-watch-next-results-renderer, ytm-watch-next-secondary-results-renderer, #below, #secondary, .playlist-entrypoint, ytm-playlist-entrypoint-renderer, ytm-bottom-sheet-renderer, bottom-sheet-container, .bottom-sheet-container, .bottom-sheet-layout-container, yt-sheet-view-model, .ytSheetViewModelHost, yt-list-view-model, ytm-menu-popup-renderer, ytm-menu-service-item-renderer, ytm-toggle-item-renderer, .menu-content, .menu-item-button, .modern-dialog-content, .engagement-panel-wrapper, ytm-engagement-panel-section-list-renderer, ytm-engagement-panel-title-header-renderer, [role="dialog"], [role="listbox"], [class*="playlist-panel"], [class*="playlist-bar"], [class*="bottom-sheet"] { background: #12121A !important; background-color: #12121A !important; color: #F5F5F7 !important; border-color: rgba(255,255,255,0.08) !important; }',
+                                'ytm-bottom-sheet-renderer *, bottom-sheet-container *, .bottom-sheet-layout-container *, ytm-menu-popup-renderer *, [role="dialog"] * { color: #F5F5F7 !important; }',
+                                'ytm-bottom-sheet-renderer svg, bottom-sheet-container svg, .bottom-sheet-layout-container svg, [role="dialog"] svg { fill: #F5F5F7 !important; color: #F5F5F7 !important; }',
                                 'h1, h2, h3, h4, .media-item-headline, .slim-video-information-title, .playlist-title, .yt-core-attributed-string { color: #F5F5F7 !important; }',
                                 '.subhead, .ytm-badge-and-byline-item-byline, .playlist-subtitle { color: #9E9EB3 !important; }',
                                 'ytm-chip-cloud-renderer { background: #07070A !important; border-bottom: 1px solid rgba(255,255,255,0.06) !important; }',
@@ -968,8 +1009,8 @@ class HybridWebPlayerController(
                                 }
                             }
                         }
-                        // Darken any bright white/light floating bars (like the "Next:" playlist bar on m.youtube.com)
-                        var bars = document.querySelectorAll('ytm-playlist-panel-renderer, .playlist-panel-header, .watch-next-playlist-panel, ytm-playlist-entrypoint-renderer, div[class*="playlist"], ytm-engagement-panel-section-list-renderer, div[style*="background"]');
+                        // Darken any bright white/light floating bars or bottom sheets (Quality/Speed/Captions, "Next:" bar)
+                        var bars = document.querySelectorAll('ytm-playlist-panel-renderer, .playlist-panel-header, .watch-next-playlist-panel, ytm-playlist-entrypoint-renderer, div[class*="playlist"], ytm-engagement-panel-section-list-renderer, ytm-bottom-sheet-renderer, bottom-sheet-container, .bottom-sheet-container, .bottom-sheet-layout-container, yt-sheet-view-model, .ytSheetViewModelHost, ytm-menu-popup-renderer, .menu-content, .modern-dialog-content, [role="dialog"], div[style*="background"]');
                         for (var j = 0; j < bars.length; j++) {
                             var el = bars[j];
                             var cs = window.getComputedStyle(el);

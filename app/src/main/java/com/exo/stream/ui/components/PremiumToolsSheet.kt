@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Repeat
@@ -251,7 +251,7 @@ fun PremiumToolsSheet(
                     onDismiss()
                     onLockScreen()
                 }
-                PremiumToolTile(Icons.Default.Bedtime, "Audio Mode", ExoColors.Cyan, Modifier.weight(1f)) {
+                PremiumToolTile(Icons.Default.Headphones, "On-the-go", ExoColors.Cyan, Modifier.weight(1f)) {
                     onDismiss()
                     onOpenBlackScreenAudio()
                 }
