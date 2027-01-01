@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
                             channel = "✰ĖӾØ✰ Stream",
                             streamUrl = url,
                             webUrl = url,
-                            thumbnailUrl = "",
+                            thumbnailUrl = MediaCatalog.extractYouTubeThumbnail(url),
                             sourceType = StreamSourceType.WEB_STREAM,
                             positionMs = posMs,
                             durationMs = durMs,

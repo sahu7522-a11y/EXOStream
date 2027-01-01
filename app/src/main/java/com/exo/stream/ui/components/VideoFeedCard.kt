@@ -66,8 +66,17 @@ fun VideoFeedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(ExoColors.SurfaceElevated)
+                .background(
+                    Brush.linearGradient(listOf(Color(0xFF1F1226), Color(0xFF0A1D29)))
+                ),
+            contentAlignment = Alignment.Center
         ) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.size(48.dp)
+            )
             if (item.thumbnailUrl.isNotBlank()) {
                 AsyncImage(
                     model = item.thumbnailUrl,
@@ -75,22 +84,6 @@ fun VideoFeedCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(listOf(Color(0xFF1F1226), Color(0xFF0A1D29)))
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(48.dp)
-                    )
-                }
             }
 
             // Source badge

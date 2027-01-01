@@ -141,11 +141,18 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(88.dp)
-                                        .background(ExoColors.SurfaceElevated)
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                                listOf(Color(0xFF1F1226), Color(0xFF0A1D29))
+                                            )
+                                        )
                                 ) {
-                                    if (entry.thumbnailUrl.isNotBlank()) {
+                                    val thumb = entry.thumbnailUrl.ifBlank {
+                                        MediaCatalog.extractYouTubeThumbnail(entry.webUrl.ifBlank { entry.streamUrl })
+                                    }
+                                    if (thumb.isNotBlank()) {
                                         AsyncImage(
-                                            model = entry.thumbnailUrl,
+                                            model = thumb,
                                             contentDescription = entry.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
