@@ -98,7 +98,8 @@ class ExoJsBridge(
         videoWidth: Int,
         videoHeight: Int
     ) -> Unit,
-    private val onScrollDelta: (deltaY: Float) -> Unit
+    private val onScrollDelta: (deltaY: Float) -> Unit,
+    private val onSwipeDownToMini: () -> Unit = {}
 ) {
     @JavascriptInterface
     fun postVideoState(
@@ -117,6 +118,11 @@ class ExoJsBridge(
     fun postScroll(deltaY: Float) {
         onScrollDelta(deltaY)
     }
+
+    @JavascriptInterface
+    fun postSwipeDownToMini() {
+        onSwipeDownToMini()
+    }
 }
 
 /**
@@ -134,7 +140,8 @@ class HybridWebPlayerController(
     context: Context,
     private val onScrollDirection: (isScrollingDown: Boolean) -> Unit,
     private val onHistoryTick: (url: String, title: String, positionMs: Long, durationMs: Long) -> Unit,
-    private val onGoogleLoginDetected: () -> Unit
+    private val onGoogleLoginDetected: () -> Unit,
+    private val onSwipeDownToMini: () -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(WebPlaybackState())
@@ -149,6 +156,7 @@ class HybridWebPlayerController(
     private var userExplicitlyPaused: Boolean = false
     private var pipCssActive: Boolean = false
     private var cleanCinemaActive: Boolean = false
+    private var miniCssActive: Boolean = false
 
     private val adDomains = setOf(
         "doubleclick.net",
@@ -254,11 +262,18 @@ class HybridWebPlayerController(
                     },
                     onScrollDelta = { scrollY ->
                         post {
-                            if (pipCssActive) return@post
+                            if (pipCssActive || miniCssActive) return@post
                             val delta = scrollY - lastScrollY
                             if (kotlin.math.abs(delta) > 18f) {
                                 onScrollDirection(delta > 0f && scrollY > 40f)
                                 lastScrollY = scrollY
+                            }
+                        }
+                    },
+                    onSwipeDownToMini = {
+                        post {
+                            if (!pipCssActive && !miniCssActive && (_state.value.isWatchPage || _state.value.isVideoPlaying)) {
+                                onSwipeDownToMini()
                             }
                         }
                     }
@@ -669,14 +684,29 @@ class HybridWebPlayerController(
         webView.post { webView.evaluateJavascript(script, null) }
     }
 
+    fun setMiniPlayerMode(enabled: Boolean) {
+        miniCssActive = enabled
+        webView.post {
+            if (enabled) {
+                webView.onResume()
+                webView.resumeTimers()
+                webView.evaluateJavascript(
+                    "(function(){window.__exoPipLockUntil=Date.now()+2000;var v=document.querySelector('video');if(v&&v.paused&&!v.ended&&!window.__exoUserPaused){v.play().catch(function(){});}})();",
+                    null
+                )
+            }
+        }
+        applyCleanCssIfNeeded()
+    }
+
     fun setCleanCinemaMode(enabled: Boolean) {
-        if (cleanCinemaActive == enabled && !pipCssActive) return
+        if (cleanCinemaActive == enabled && !pipCssActive && !miniCssActive) return
         cleanCinemaActive = enabled
         applyCleanCssIfNeeded()
     }
 
     private fun applyCleanCssIfNeeded() {
-        val active = pipCssActive || cleanCinemaActive
+        val active = pipCssActive || cleanCinemaActive || miniCssActive
         val script = if (active) {
             """
             (function() {
@@ -921,6 +951,37 @@ class HybridWebPlayerController(
                 window.addEventListener('scroll', function() {
                     try { window.ExoBridge.postScroll(window.scrollY || 0); } catch(e) {}
                 }, { passive: true });
+
+                // Swipe-down directly on playing video -> Floating Resizable Mini-Player (YouTube Premium style!)
+                try {
+                    var __exoTouchStartX = 0, __exoTouchStartY = 0, __exoTouchOnPlayer = false, __exoMulti = false;
+                    document.addEventListener('touchstart', function(e) {
+                        if (window.__exoInPip || !e.touches) return;
+                        if (e.touches.length > 1) { __exoMulti = true; return; }
+                        __exoMulti = false;
+                        var t = e.touches[0];
+                        __exoTouchStartX = t.clientX;
+                        __exoTouchStartY = t.clientY;
+                        var el = e.target;
+                        var onPlayer = !!(el && el.closest && el.closest('#player-container-id, .html5-video-player, #movie_player, ytm-player'));
+                        var isWatch = /\/(watch|shorts|live)/.test(location.pathname || '');
+                        __exoTouchOnPlayer = onPlayer && isWatch;
+                    }, { passive: true, capture: true });
+                    document.addEventListener('touchmove', function(e) {
+                        if (e.touches && e.touches.length > 1) __exoMulti = true;
+                    }, { passive: true, capture: true });
+                    document.addEventListener('touchend', function(e) {
+                        if (!__exoTouchOnPlayer || __exoMulti || window.__exoInPip) return;
+                        __exoTouchOnPlayer = false;
+                        var t = (e.changedTouches && e.changedTouches[0]);
+                        if (!t) return;
+                        var dx = t.clientX - __exoTouchStartX;
+                        var dy = t.clientY - __exoTouchStartY;
+                        if (dy > 75 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+                            try { window.ExoBridge.postSwipeDownToMini(); } catch(err) {}
+                        }
+                    }, { passive: true, capture: true });
+                } catch(e) {}
 
                 // ✰ĖӾØ✰ Original Brand Skin (Portrait + Landscape):
                 // - Removes external top bar, red logo, wordmark, Search, 3-dot, Open App, bottom pivot bar

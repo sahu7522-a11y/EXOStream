@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var webController: HybridWebPlayerController
     private val isInPipState = mutableStateOf(false)
+    private val isWebMiniFloatingState = mutableStateOf(false)
     private val activeTabState = mutableStateOf(AppTab.HOME)
     private val playerDisplayModeState = mutableStateOf(PlayerDisplayMode.HIDDEN)
     private var videoBoundsRect: Rect? = null
@@ -209,7 +210,8 @@ class MainActivity : ComponentActivity() {
             },
             onGoogleLoginDetected = {
                 app.googleAuthManager.markWebViewGoogleSession()
-            }
+            },
+            onSwipeDownToMini = { enterWebMiniPlayer() }
         ).apply {
             adBlockEnabled = app.preferences.adBlockEnabled.value
             setBackgroundAudioEnabled(app.preferences.backgroundAudioEnabled.value)
@@ -268,7 +270,11 @@ class MainActivity : ComponentActivity() {
     private fun isWebPipTarget(): Boolean {
         val exoActive = playerDisplayModeState.value == PlayerDisplayMode.EXPANDED &&
             app.playbackController.state.value.currentItem != null
-        return !exoActive && (activeTabState.value == AppTab.WEB || webController.state.value.isVideoPlaying)
+        return !exoActive && (
+            activeTabState.value == AppTab.WEB ||
+                isWebMiniFloatingState.value ||
+                webController.state.value.isVideoPlaying
+            )
     }
 
     override fun onUserLeaveHint() {
@@ -465,6 +471,8 @@ class MainActivity : ComponentActivity() {
         }
         if (webTarget) {
             val hadCustomFs = webController.state.value.customFullscreenView != null
+            isWebMiniFloatingState.value = false
+            webController.setMiniPlayerMode(false)
             activeTabState.value = AppTab.WEB
             playerDisplayModeState.value = PlayerDisplayMode.HIDDEN
             webController.setPipCssMode(true)
@@ -480,6 +488,34 @@ class MainActivity : ComponentActivity() {
             playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
         }
         launchPip()
+    }
+
+    private fun enterWebMiniPlayer() {
+        if (isInPictureInPictureMode) return
+        if (webController.state.value.customFullscreenView != null) {
+            webController.exitFullscreenCustomView()
+        }
+        webController.setCleanCinemaMode(false)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+        webController.setMiniPlayerMode(true)
+        isWebMiniFloatingState.value = true
+        if (activeTabState.value == AppTab.WEB) {
+            activeTabState.value = AppTab.HOME
+        }
+    }
+
+    private fun expandWebMiniPlayer() {
+        isWebMiniFloatingState.value = false
+        webController.setMiniPlayerMode(false)
+        activeTabState.value = AppTab.WEB
+    }
+
+    private fun closeWebMiniPlayer() {
+        webController.pause()
+        webController.setMiniPlayerMode(false)
+        isWebMiniFloatingState.value = false
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -733,6 +769,8 @@ class MainActivity : ComponentActivity() {
 
         fun playMediaItem(item: MediaItemModel) {
             if (item.sourceType == StreamSourceType.WEB_STREAM) {
+                isWebMiniFloatingState.value = false
+                webController.setMiniPlayerMode(false)
                 webController.loadUrl(item.webUrl, item.lastPositionMs)
                 activeTabState.value = AppTab.WEB
                 searchBarVisible = false
@@ -740,6 +778,9 @@ class MainActivity : ComponentActivity() {
                     playerDisplayModeState.value = PlayerDisplayMode.MINI
                 }
             } else {
+                if (isWebMiniFloatingState.value) {
+                    closeWebMiniPlayer()
+                }
                 app.playbackController.playItem(item, MediaCatalog.featuredItems)
                 playerDisplayModeState.value = PlayerDisplayMode.EXPANDED
                 searchBarVisible = false
@@ -837,7 +878,13 @@ class MainActivity : ComponentActivity() {
 
                             com.exo.stream.ui.components.ExoBottomNavBar(
                                 activeTab = activeTab,
-                                onTabSelected = { activeTabState.value = it }
+                                onTabSelected = { tab ->
+                                    if (tab == AppTab.WEB && isWebMiniFloatingState.value) {
+                                        expandWebMiniPlayer()
+                                    } else {
+                                        activeTabState.value = tab
+                                    }
+                                }
                             )
                         }
                     }
@@ -894,6 +941,7 @@ class MainActivity : ComponentActivity() {
                                 activeTabState.value = AppTab.HOME
                             },
                             onOpenDownloads = { activeTabState.value = AppTab.DOWNLOADS },
+                            onMinimizeToMini = { enterWebMiniPlayer() },
                             onOpenBlackScreenAudio = { enterBlackScreenAudio() },
                             onOpenPremiumTools = { showPremiumTools = true },
                             onShare = { t, u -> ShareCopyActions.shareVideo(this@MainActivity, t, u) },
@@ -1334,6 +1382,44 @@ class MainActivity : ComponentActivity() {
                             Text("Controls", color = ExoColors.Cyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                }
+            }
+
+            // ─── 4B. DRAGGABLE & RESIZABLE IN-APP FLOATING MINI-PLAYER (YouTube Premium style!) ───
+            val isWebMiniFloating by isWebMiniFloatingState
+            if (isWebMiniFloating && !inPip && !showBlackScreenAudio && webState.customFullscreenView == null) {
+                val miniProgress = if (webState.durationMs > 0L) {
+                    (webState.positionMs.toFloat() / webState.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                com.exo.stream.ui.components.FloatingMiniPlayer(
+                    isPlaying = webState.isVideoPlaying,
+                    progress = miniProgress,
+                    videoWidth = webState.videoWidth,
+                    videoHeight = webState.videoHeight,
+                    onExpand = { expandWebMiniPlayer() },
+                    onPlayPause = { webController.togglePlayPause() },
+                    onClose = { closeWebMiniPlayer() }
+                ) {
+                    AndroidView(
+                        factory = {
+                            webController.webView.apply {
+                                (parent as? ViewGroup)?.removeView(this)
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            }
+                        },
+                        update = { view ->
+                            if (view.layoutParams == null) {
+                                view.layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
 

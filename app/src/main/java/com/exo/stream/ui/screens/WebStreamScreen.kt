@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward10
@@ -89,6 +90,7 @@ fun WebStreamScreen(
     onExitLandscape: () -> Unit = {},
     onExitToHome: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onMinimizeToMini: () -> Unit = {},
     onOpenBlackScreenAudio: () -> Unit,
     onOpenPremiumTools: () -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
@@ -446,7 +448,7 @@ fun WebStreamScreen(
                     .fillMaxWidth()
                     .background(Color(0xFF0A0A0F))
             ) {
-                // Slim bottom strip (28dp): one-tap On-the-go audio-only pill + collapsible Tools pill!
+                // Slim bottom strip (28dp): one-tap Mini + On-the-go + collapsible Tools!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -456,6 +458,29 @@ fun WebStreamScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
                     if (webState.isWatchPage || webState.isVideoPlaying) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ExoColors.Accent.copy(alpha = 0.16f))
+                                .border(0.6.dp, ExoColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clickable(onClick = onMinimizeToMini)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloseFullscreen,
+                                contentDescription = "Floating Mini Player",
+                                tint = ExoColors.Accent,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "Mini",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
@@ -536,6 +561,7 @@ fun WebStreamScreen(
                             WebControlPill(Icons.Default.SkipNext, "Next", Color.White) { controller.skipNext() }
                             WebControlPill(Icons.Default.ZoomIn, "8× Zoom", ExoColors.Cyan) { showZoomHud = !showZoomHud }
                             WebControlPill(Icons.Default.Fullscreen, "Full", Color.White, onEnterFullscreen)
+                            WebControlPill(Icons.Default.CloseFullscreen, "Mini", ExoColors.Accent, onMinimizeToMini)
                             WebControlPill(Icons.Default.PictureInPictureAlt, "PiP", ExoColors.Accent, onEnterPip)
                             WebControlPill(Icons.Default.Headphones, "On-the-go", ExoColors.Cyan, onOpenBlackScreenAudio)
                             WebControlPill(Icons.Default.Share, "Share", Color.White) {
