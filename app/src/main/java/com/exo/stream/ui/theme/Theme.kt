@@ -10,20 +10,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object ExoColors {
-    val Background = Color(0xFF0A0A0C)
+    val Background = Color(0xFF07070B)
     val PureBlack = Color(0xFF000000)
-    val Surface = Color(0xFF141418)
-    val SurfaceElevated = Color(0xFF1E1E24)
-    val SurfaceBorder = Color(0xFF2B2B36)
+    val Surface = Color(0xFF101018)
+    val SurfaceElevated = Color(0xFF1A1926)
+    val SurfaceBorder = Color(0xFF28243A)
+    val CardBorder = Color(0xFF2A2242)
     val Accent = Color(0xFFFF2D55)
     val AccentSoft = Color(0x33FF2D55)
+    val Purple = Color(0xFF9D4EDD)
+    val PurpleGlow = Color(0xFFBB6BFF)
+    val PurpleSoft = Color(0x2E9D4EDD)
     val Cyan = Color(0xFF00E5FF)
     val CyanSoft = Color(0x2A00E5FF)
     val Gold = Color(0xFFFFC107)
     val Green = Color(0xFF00E676)
     val TextPrimary = Color(0xFFF5F5F7)
-    val TextSecondary = Color(0xFFA0A0B0)
-    val TextMuted = Color(0xFF6E6E80)
+    val TextSecondary = Color(0xFFA0A0B5)
+    val TextMuted = Color(0xFF6E6E85)
 }
 
 private val ExoDarkColorScheme = darkColorScheme(

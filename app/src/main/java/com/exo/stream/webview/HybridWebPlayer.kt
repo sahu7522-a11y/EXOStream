@@ -230,7 +230,7 @@ class HybridWebPlayerController(
                 ExoJsBridge(
                     onVideoUpdate = { url, title, posSec, durSec, playing, vw, vh ->
                         post {
-                            val cleanTitle = title.replace(" - YouTube", "").trim()
+                            val cleanTitle = title.replace(Regex("\\s*[-|•]\\s*YouTube", RegexOption.IGNORE_CASE), "").trim()
                             val posMs = (posSec * 1000.0).toLong().coerceAtLeast(0L)
                             val durMs = (durSec * 1000.0).toLong().coerceAtLeast(0L)
                             val watchUrl = url.ifBlank { _state.value.currentUrl }
@@ -578,10 +578,14 @@ class HybridWebPlayerController(
                             if (AC) {
                                 window.__exoAudioCtx = new AC();
                                 window.__exoGain = window.__exoAudioCtx.createGain();
-                                window.__exoSrc = window.__exoAudioCtx.createMediaElementSource(v);
-                                window.__exoSrc.connect(window.__exoGain);
                                 window.__exoGain.connect(window.__exoAudioCtx.destination);
                             }
+                        }
+                        if (window.__exoAudioCtx && window.__exoGain && window.__exoGainVideo !== v) {
+                            try { if (window.__exoSrc) window.__exoSrc.disconnect(); } catch(err) {}
+                            window.__exoSrc = window.__exoAudioCtx.createMediaElementSource(v);
+                            window.__exoSrc.connect(window.__exoGain);
+                            window.__exoGainVideo = v;
                         }
                         if (window.__exoAudioCtx && window.__exoAudioCtx.state === 'suspended') {
                             window.__exoAudioCtx.resume().catch(function(){});
@@ -703,9 +707,9 @@ class HybridWebPlayerController(
             webView.resumeTimers()
             webView.postInvalidate()
             val repaintJs = if (enabled) {
-                "(function(){window.__exoPipLockUntil=Date.now()+2200;window.__exoAudioOnly=false;var v=document.querySelector('video');if(v){v.style.visibility='visible';v.style.removeProperty('opacity');if(v.paused&&!v.ended&&!window.__exoUserPaused){v.play().catch(function(){});}v.style.transform='translateZ(0)';setTimeout(function(){v.style.removeProperty('transform');},80);}})();"
+                "(function(){window.__exoPipLockUntil=Date.now()+2200;window.__exoAudioOnly=false;var v=document.querySelector('video');if(v){v.style.visibility='visible';v.style.removeProperty('opacity');v.style.removeProperty('pointer-events');if(v.paused&&!v.ended&&!window.__exoUserPaused){v.play().catch(function(){});}v.style.transform='translateZ(0)';setTimeout(function(){v.style.removeProperty('transform');},80);}})();"
             } else {
-                "(function(){window.__exoAudioOnly=false;var v=document.querySelector('video');if(v){v.style.visibility='visible';v.style.removeProperty('opacity');v.style.transform='translateZ(0)';setTimeout(function(){v.style.removeProperty('transform');},80);}})();"
+                "(function(){window.__exoAudioOnly=false;var v=document.querySelector('video');if(v){v.style.visibility='visible';v.style.removeProperty('opacity');v.style.removeProperty('pointer-events');v.style.transform='translateZ(0)';setTimeout(function(){v.style.removeProperty('transform');},80);}})();"
             }
             webView.evaluateJavascript(repaintJs, null)
         }
@@ -1044,9 +1048,9 @@ class HybridWebPlayerController(
                                 'ytm-bottom-sheet-renderer svg, bottom-sheet-container svg, .bottom-sheet-layout-container svg, [role="dialog"] svg { fill: #F5F5F7 !important; color: #F5F5F7 !important; }',
                                 'h1, h2, h3, h4, .media-item-headline, .slim-video-information-title, .playlist-title, .yt-core-attributed-string { color: #F5F5F7 !important; }',
                                 '.subhead, .ytm-badge-and-byline-item-byline, .playlist-subtitle { color: #9E9EB3 !important; }',
-                                'ytm-chip-cloud-renderer { background: #07070A !important; border-bottom: 1px solid rgba(255,255,255,0.06) !important; }',
-                                'yt-chip-cloud-chip-renderer, ytm-chip-cloud-chip-renderer { background: #16161F !important; border-radius: 16px !important; border: 1px solid rgba(0,229,255,0.18) !important; color: #F5F5F7 !important; }',
-                                'ytm-chip-cloud-chip-renderer[selected="true"], .chip-container.chip-selected { background: linear-gradient(90deg, #FF2D55, #FF6B35) !important; color: #FFF !important; border: none !important; }',
+                                'ytm-chip-cloud-renderer { background: #07070B !important; border-bottom: 1px solid rgba(157,78,221,0.18) !important; }',
+                                'yt-chip-cloud-chip-renderer, ytm-chip-cloud-chip-renderer { background: #131120 !important; border-radius: 14px !important; border: 1px solid rgba(157,78,221,0.45) !important; color: #F5F5F7 !important; }',
+                                'ytm-chip-cloud-chip-renderer[selected="true"], .chip-container.chip-selected { background: linear-gradient(90deg, #9D4EDD, #BB6BFF) !important; color: #FFF !important; border: 1px solid #BB6BFF !important; }',
                                 'a[href*="vnd.youtube"], a[href*="intent:"] { display: none !important; }'
                             ].join('\n');
                             (document.head || document.documentElement).appendChild(st);

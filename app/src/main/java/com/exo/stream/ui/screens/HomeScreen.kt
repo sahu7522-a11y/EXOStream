@@ -1,6 +1,7 @@
 package com.exo.stream.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,10 +96,26 @@ fun HomeScreen(
             ) {
                 items(MediaCatalog.categories) { cat ->
                     val selected = cat == selectedCategory
+                    val chipShape = RoundedCornerShape(14.dp)
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (selected) ExoColors.Accent else ExoColors.SurfaceElevated)
+                            .clip(chipShape)
+                            .background(
+                                if (selected) {
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(ExoColors.Purple, ExoColors.PurpleGlow)
+                                    )
+                                } else {
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(Color(0xFF131120), Color(0xFF131120))
+                                    )
+                                }
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) ExoColors.PurpleGlow else ExoColors.Purple.copy(alpha = 0.45f),
+                                shape = chipShape
+                            )
                             .clickable { selectedCategory = cat }
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
@@ -130,11 +147,13 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(resumable, key = { it.id }) { entry ->
+                            val cardShape = RoundedCornerShape(12.dp)
                             Column(
                                 modifier = Modifier
                                     .width(156.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(cardShape)
                                     .background(ExoColors.Surface)
+                                    .border(0.8.dp, ExoColors.CardBorder, cardShape)
                                     .clickable { onPlayItem(entry.toMediaItem()) }
                             ) {
                                 Box(

@@ -117,11 +117,11 @@ fun FloatingMiniPlayer(
     val visHeightPx = baseHeightPx * miniScale
     val visWidthDp = with(density) { visWidthPx.toDp() }
     val visHeightDp = with(density) { visHeightPx.toDp() }
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(4.dp)
     val touchSlopPx = with(density) { 9.dp.toPx() }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // ─── Layer 1: GPU-scaled FIXED-size live WebView (ZERO relayout!) ───
+        // ─── Layer 1: GPU-scaled FIXED-size live WebView (ZERO relayout, ZERO offscreen clip pass!) ───
         Box(
             modifier = Modifier
                 .width(baseWidthDp.dp)
@@ -132,8 +132,6 @@ fun FloatingMiniPlayer(
                     translationY = posY
                     scaleX = miniScale
                     scaleY = miniScale
-                    shape = RoundedCornerShape(14.dp / miniScale.coerceAtLeast(0.25f))
-                    clip = true
                 }
                 .background(Color.Black),
             content = content
@@ -146,7 +144,16 @@ fun FloatingMiniPlayer(
                 .width(visWidthDp)
                 .height(visHeightDp)
                 .clip(cardShape)
-                .border(1.dp, Color.White.copy(alpha = 0.25f), cardShape)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            ExoColors.Cyan.copy(alpha = 0.55f),
+                            ExoColors.PurpleGlow.copy(alpha = 0.55f)
+                        )
+                    ),
+                    shape = cardShape
+                )
         ) {
         // Gesture surface (tap to expand, 1-finger drag, 2-finger smooth pinch resize)
         Box(

@@ -2,6 +2,7 @@ package com.exo.stream.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -65,32 +66,36 @@ fun ExoBottomNavBar(
         )
     }
 
-    Column(
+    val navPillShape = RoundedCornerShape(26.dp)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF0C0C10))
+            .background(ExoColors.Background)
             .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        // Subtle premium top hairline border
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.7.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.04f),
-                            Color.White.copy(alpha = 0.16f),
-                            Color.White.copy(alpha = 0.04f)
-                        )
-                    )
-                )
-        )
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(54.dp)
+                .clip(navPillShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF100E1B), Color(0xFF0E101A), Color(0xFF120E1D))
+                    )
+                )
+                .border(
+                    width = 0.9.dp,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            ExoColors.PurpleGlow.copy(alpha = 0.38f),
+                            ExoColors.Cyan.copy(alpha = 0.32f),
+                            ExoColors.PurpleGlow.copy(alpha = 0.38f)
+                        )
+                    ),
+                    shape = navPillShape
+                )
                 .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
@@ -102,7 +107,7 @@ fun ExoBottomNavBar(
                     label = "navIconTint"
                 )
                 val labelTint by animateColorAsState(
-                    targetValue = if (selected) ExoColors.TextPrimary else ExoColors.TextMuted,
+                    targetValue = if (selected) ExoColors.Cyan else ExoColors.TextMuted,
                     label = "navLabelTint"
                 )
 
@@ -127,8 +132,8 @@ fun ExoBottomNavBar(
                                 if (selected) {
                                     Brush.horizontalGradient(
                                         listOf(
-                                            ExoColors.Accent.copy(alpha = 0.85f),
-                                            ExoColors.Cyan.copy(alpha = 0.55f)
+                                            ExoColors.Purple.copy(alpha = 0.9f),
+                                            ExoColors.Cyan.copy(alpha = 0.65f)
                                         )
                                     )
                                 } else {

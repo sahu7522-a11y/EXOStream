@@ -859,7 +859,7 @@ class MainActivity : ComponentActivity() {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF0C0C10))
+                                .background(ExoColors.Background)
                         ) {
                             if (playerDisplayMode == PlayerDisplayMode.MINI && playbackState.currentItem != null) {
                                 val miniItem = playbackState.currentItem!!

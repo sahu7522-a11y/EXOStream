@@ -1,6 +1,7 @@
 package com.exo.stream.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,11 +56,23 @@ fun VideoFeedCard(
         (savedPositionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val cardShape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(cardShape)
             .background(ExoColors.Surface)
+            .border(
+                width = 0.9.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        ExoColors.Cyan.copy(alpha = 0.24f),
+                        ExoColors.CardBorder,
+                        ExoColors.PurpleGlow.copy(alpha = 0.26f)
+                    )
+                ),
+                shape = cardShape
+            )
             .clickable(onClick = onPlayClick)
     ) {
         Box(
